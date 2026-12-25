@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
+<title>Media mover</title>
+<meta name="description" content="Move photos, videos, songs and playlists between apps and devices. Everything is selected for you, and nothing is uploaded.">
+<meta name="theme-color" content="#1240e0">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="band">
+  <h1>Media mover</h1>
+  <p>Add photos, videos, songs or a social app's export. Everything starts selected. Uncheck what should stay behind, check the list, then copy. Your originals are never changed or deleted.</p>
+  <div class="row">
+    <button class="go" id="addFiles">Add photos, files or exports</button>
+    <button class="alt" id="addFolder">Add a whole folder</button>
+    <button class="alt" id="help">Help</button>
+  </div>
+  <input type="file" id="inFiles" multiple hidden><input type="file" id="inFolder" webkitdirectory multiple hidden>
+  <p id="status" role="status">You can also drop files, folders or zips anywhere on this page.</p>
+  <ol id="steps" aria-label="Your progress"><li>1. Add</li><li>2. Choose</li><li>3. Review</li><li>4. Copy</li></ol>
+</header>
+
+<main>
+<section class="band" id="guideBand">
+  <h2>Get your media out of an app</h2>
+  <p class="dim">Each app gives you a copy of your own account. Request it, download it, then add the zip here without unpacking it.</p>
+  <div id="guides"></div>
+</section>
+
+<div id="work" hidden>
+  <section class="band" id="tools">
+    <h2>Choose what moves</h2>
+    <div class="row">
+      <label>From<select id="fSrc"></select></label>
+      <label>Type<select id="fKind"></select></label>
+      <label>Month<select id="fMonth"></select></label>
+      <label>Album or folder<select id="fDir"></select></label>
+      <label>Show only<select id="fQuick"></select></label>
+    </div>
+    <div class="row">
+      <button id="offShown"></button><button id="onShown"></button><button id="undo" disabled>Undo</button>
+    </div>
+  </section>
+  <section class="band"><div id="grid" role="group" aria-label="Your media"></div><div id="more" class="dim"></div></section>
+</div>
+<section class="band" id="lists" hidden></section>
+<section class="band" id="links" hidden></section>
+</main>
+
+<div id="bar" class="band" hidden><span id="count" role="status"></span><button id="helpBar">Help</button><button class="go" id="review">Review and copy</button></div>
+<dialog id="look" aria-label="Preview"><div id="stage"></div><p id="lookInfo"></p><button id="lookClose">Close</button></dialog>
+<dialog id="move" aria-label="Review and copy"><div id="moveBody"></div></dialog>
+<dialog id="guide" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">How to use Media mover</h2>
+  <div id="helpStep" aria-live="polite"></div>
+  <div class="row"><button id="helpBack">Back</button><button class="go" id="helpNext">Next</button><button id="helpClose">Close</button></div>
+  <h3>How do I…</h3><div id="helpAsk"></div>
+</dialog>
+<script src="zip.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
