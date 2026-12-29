@@ -1,5 +1,7 @@
 zip.js 2.7.52, BSD-3-Clause, Copyright (c) Gildas Lormeau, https://github.com/gildas-lormeau/zip.js
 Inter and Space Grotesk fonts, SIL Open Font License 1.1, https://openfontlicense.org
+tesseract.js 5.1.1 and tesseract.js-core, Apache License 2.0, https://github.com/naptha/tesseract.js
+Tesseract English language data, Apache License 2.0, https://github.com/tesseract-ocr/tessdata_best
 BSD 3-Clause License
 
 Copyright (c) 2023, Gildas Lormeau

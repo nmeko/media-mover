@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
 <title>Media mover</title>
 <meta name="description" content="Move photos, videos, songs and playlists between apps and devices. Everything is selected for you, and nothing is uploaded.">
 <meta name="theme-color" content="#1240e0">
@@ -27,20 +27,22 @@
 <main>
 <section class="band" id="guideBand">
   <h2>Get your media out of an app</h2>
-  <p class="dim">Each app gives you a copy of your own account. Request it, download it, then add the zip here without unpacking it.</p>
+  <p class="dim">Each app gives you a copy of your own account. Request it, download it, then add the zip here without unpacking it. Rather not sign in? Save the photos and videos to your phone from inside the app, then add them here.</p>
   <div id="guides"></div>
 </section>
 <section class="band" id="musicMove">
   <h2>Move music between apps</h2>
   <p class="dim">Songs saved inside a music app are locked to it, so the files stay behind. Your song list moves instead: the new app gets the same songs in the same order, and you download them again there.</p>
   <p id="keepGoing" hidden></p>
-  <div class="row"><label>Moving from<select id="mFrom"></select></label><label>Moving to<select id="mTo"></select></label></div>
+  <div class="row"><label>Moving from<select id="mFrom"></select></label><label>Moving to<select id="mTo"></select></label><label>How<select id="mHow"><option value="">Without signing in anywhere</option><option value="1">Connect my accounts, faster for long playlists</option></select></label></div>
+  <p class="dim">Media mover has no accounts and never asks for a password. Connecting accounts happens on another company's site, and only if you choose it.</p>
   <div id="mSteps"></div>
-  <details><summary>Paste or type a song list</summary>
+  <input type="file" id="mShots" accept="image/*" multiple hidden>
+  <details id="mListBox"><summary>Check, paste or type a song list</summary>
     <form id="mPaste">
       <p class="dim">Put one song on each line. This also works for downloads that are not in a playlist.</p>
       <div class="row"><label>Playlist name<input type="text" id="mName" value="Downloads"></label><label>Each line is<select id="mOrder"><option value="">Artist - Song</option><option value="1">Song - Artist</option></select></label></div>
-      <label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
+      <p id="mRead" role="status"></p><label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
       <div class="row"><button class="go">Make playlist</button><span id="mSaid" role="status"></span></div>
     </form>
   </details>

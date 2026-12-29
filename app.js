@@ -169,7 +169,7 @@ function parseCsv(text) {
   return rows.filter(r => r.some(c => c.trim()));
 }
 const songLines = (text, songFirst) => text.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean).map(l => {
-  const [, a, b] = /^(.+?)\s+[-\u2013\u2014]\s+(.+)$/.exec(l) || [, '', l];
+  const [, a, b] = (songFirst ? /^(.+)\s+[-\u2013\u2014]\s+(.+)$/ : /^(.+?)\s+[-\u2013\u2014]\s+(.+)$/).exec(l) || [, '', l];
   return { title: songFirst && a ? a : b, artist: songFirst && a ? b : a, album: '', isrc: '' };
 });
 // A folder can hold any .txt, so only take one that is nearly all "Artist - Song" lines.
@@ -577,8 +577,66 @@ const APPS = {
   'Another app': { out: ['Look for Export or Share playlist in the app, and save it as CSV, TXT or M3U. Add the file here.', 'If there is no export, use Paste or type a song list below.'], in: ['Look for Import playlist in the new app and give it the saved song list.', 'If it has none, use Go song by song.'] }
 };
 for (const [id, first] of [['mFrom', 'Audiomack'], ['mTo', 'Musi']]) { $(id).append(...Object.keys(APPS).map(a => new Option(a))); $(id).value = first; $(id).onchange = musicSteps; }
+$('mHow').onchange = musicSteps;
 // 20 seconds a song is a guess until someone has done a few; then their own pace takes over.
 const howLong = (songs, each = 20) => { const m = Math.max(1, Math.round(songs * each / 60)); return m < 60 ? `about ${plural(m, 'minute')}` : `about ${plural(Math.round(m / 6) / 10, 'hour')}`; };
+// The text reader is only on the website, not in the single-file or embedded copies.
+const canRead = !framed && /^http/.test(location.protocol);
+let reader = null;
+async function getReader() {
+  if (!window.Tesseract) await new Promise((ok, no) => document.head.append(h('script', { src: 'ocr/tesseract.min.js', onload: ok, onerror: () => no(new Error('load')) })));
+  const dir = new URL('ocr', location.href).href;
+  return Tesseract.createWorker('eng', 1, { workerPath: dir + '/worker.min.js', corePath: dir, langPath: dir, workerBlobURL: false });
+}
+// Turns a phone screen into dark text on white, without the album art on the left or the times and menus on the right.
+function forReading(img, top, height) {
+  const scale = 1170 / img.width, W = 1170, H = Math.round(height * scale), c = h('canvas', { width: W, height: H }), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, top, img.width, height, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H), g = new Uint8Array(W * H), seen = new Uint32Array(256);
+  for (let k = 0; k < g.length; k++) seen[g[k] = d.data[k * 4] * .3 + d.data[k * 4 + 1] * .59 + d.data[k * 4 + 2] * .11]++;
+  const back = seen.indexOf(Math.max(...seen)), dark = back < 128;
+  let left = 0;
+  for (let cx = 0; cx < W * .35; cx++) {
+    let busy = 0, rows = 0;
+    for (let y = H * .2 | 0; y < H * .8; y += 3) { const k = (y * W + cx) * 4; rows++; if (Math.abs(d.data[k] - back) > 24 || Math.abs(d.data[k + 1] - back) > 24 || Math.abs(d.data[k + 2] - back) > 24) busy++; }
+    if (busy > rows * .4) left = cx + 4;
+  }
+  for (let k = 0; k < g.length; k++) { const cx = k % W, v = cx < left || cx > W * .85 ? 255 : dark ? 255 - Math.max(0, g[k] - back) * 255 / (255 - back) : Math.min(255, g[k] * 255 / back); d.data[k * 4] = d.data[k * 4 + 1] = d.data[k * 4 + 2] = v; }
+  x.putImageData(d, 0, 0); return c;
+}
+// Music apps show each song as two close lines with a wider gap before the next one.
+function songsFrom(lines, H) {
+  const rows = [];
+  for (const l of lines) {
+    const text = l.text.trim().replace(/\s+\d{1,2}:\d\d$/, '').replace(/^(song|track|single|video)\s+\S{1,2}\s+/i, '').replace(/^E\s+(?=[A-Z])/, '').replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})!?.]+$/gu, '');
+    if (l.confidence < 35 || !text || l.bbox.y0 < 4 || l.bbox.y1 > H - 4) continue;
+    const last = rows.at(-1)?.at(-1);
+    if (last && l.bbox.y0 - last.y1 < (last.y1 - last.y0) * .75) rows.at(-1).push({ text, ...l.bbox }); else rows.push([{ text, ...l.bbox }]);
+  }
+  return rows.filter(r => r.length > 1 && !/^\d+ (songs?|tracks?)|^(by|playlist)\b/i.test(r[1].text)).map(r => `${r[0].text} - ${r[1].text}`);
+}
+$('mShots').onchange = async e => {
+  const files = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, undefined, { numeric: true })); e.target.value = '';
+  if (!files.length) return;
+  const songs = new Map(), bad = []; $('mListBox').open = true; $('mListBox').scrollIntoView({ block: 'start' });
+  $('mRead').textContent = 'Getting the text reader ready. The first time takes longer.';
+  try {
+    reader ||= await getReader();
+    for (const [k, f] of files.entries()) {
+      $('mRead').textContent = `Reading screenshot ${n(k + 1)} of ${n(files.length)}…`;
+      let img; try { img = await createImageBitmap(f); } catch { bad.push(f.name); continue; }
+      const tall = Math.round(img.width * 2.4), before = songs.size;
+      for (let top = 0; top < img.height; top += tall - Math.round(img.width * .25)) { // long scrolling screenshots go in overlapping pieces
+        const c = forReading(img, top, Math.min(tall, img.height - top)), { data } = await reader.recognize(c);
+        for (const t of songsFrom(data.lines, c.height)) { const key = words(t).join(' '); if (!songs.has(key)) songs.set(key, t); }
+        if (top + tall >= img.height) break;
+      }
+      img.close(); if (songs.size === before) bad.push(f.name);
+    }
+  } catch { reader = null; $('mRead').textContent = 'The text reader could not start. Check your connection and try again, or type the songs below.'; return; }
+  if (songs.size) { $('mText').value = [$('mText').value.trim(), ...songs.values()].filter(Boolean).join('\n'); $('mOrder').value = '1'; }
+  $('mRead').textContent = `${songs.size ? `Found ${plural(songs.size, 'song')}. Check the names and fix any mistakes. If your app shows the artist above the song, change Each line is to Artist - Song.` : 'No songs found. Screenshot the list itself, with song and artist names showing.'}${bad.length && songs.size ? ` ${plural(bad.length, 'screenshot')} added nothing new.` : ''}`;
+};
 function musicSteps() {
   const [from, to] = [$('mFrom').value, $('mTo').value], a = APPS[from], b = APPS[to];
   const part = (title, steps, link) => [h('h3', { textContent: title }), h('ol', {}, ...steps.map(t => h('li', { textContent: t }))), ...(link ? [h('a', { className: 'linkbtn', href: link[1], target: '_blank', rel: 'noopener noreferrer', textContent: link[0] })] : [])];
@@ -588,6 +646,10 @@ function musicSteps() {
   const byList = [...part(`1. Get your song list from ${from}`, [first, ...a.out], a.outLink), ...part(`2. Put the songs in ${to}`, b.in, b.inLink), ...offline(3)];
   const hand = h('p', { textContent: `Song by song is free, works for any app and has no song limit. Expect ${howLong(25)} for 25 songs or ${howLong(100)} for 100. You can leave and come back, and it keeps your place.` });
   if (from === to && from !== 'Another app') return $('mSteps').replaceChildren(h('p', { textContent: 'Choose two different apps.' }));
+  if (!$('mHow').value) return $('mSteps').replaceChildren(
+    ...part(`1. Get your song list from ${from}`, [`Open ${from} on your phone as you always do, and go to your downloads or playlist.`, ...(canRead ? ['Take a screenshot. Scroll until the last song is near the top, take another, and repeat to the end.', 'Press Read my screenshots and choose them all. They are read on this device and not uploaded. It works best with English letters.', 'Check the names, then press Make playlist.'] : ['Paste or type the songs in the box below, then press Make playlist.'])]),
+    ...(canRead ? [h('p', {}, h('button', { className: 'go', textContent: 'Read my screenshots', onclick: () => $('mShots').click() }))] : []),
+    ...part(`2. Put the songs in ${to}`, [`Open ${to} on your phone and make an empty playlist with the same name.`, 'Press Go song by song beside your playlist on this page. It copies each name for you to paste into search, and remembers your place.', ...(to === 'Musi' ? [b.in.at(-1)] : [])]), ...offline(3), hand);
   if (!direct) return $('mSteps').replaceChildren(...byList, hand);
   $('mSteps').replaceChildren(h('p', {}, h('strong', { textContent: 'Fastest way: Soundiiz moves the whole playlist for you.' })),
     ...part(`1. Let Soundiiz move it`, [first, from === 'Musi' ? 'In Musi, make the playlist public, tap Share and copy the link. In Soundiiz, choose Import Playlist, then From Web URL, and paste it.' : `Open Soundiiz, choose Transfer, and connect ${from} and ${to}.`, `Pick one playlist, choose ${to} and start. Keep Soundiiz open until it says it is done.`, 'The free plan moves one playlist at a time, up to 200 songs in each. For a longer one, split it into smaller playlists first.'], SOUNDIIZ), ...offline(2),
@@ -645,6 +707,7 @@ const ASK = [
   ['Remove extra copies or screenshots?', 'Set Show only to Extra copies or Screenshots, then press Uncheck these. Set it back to All items to see the rest.'],
   ['Move my downloads and playlists to another music app?', 'Go to Move music between apps, choose the app you are leaving and the one you are moving to, and follow the steps. The song list moves, then you download the songs again in the new app.'],
   ['Have the songs download by themselves?', 'Move to Spotify, Apple Music or YouTube Music and switch on downloads once, as the steps show. That app then does the downloading. No other app or website can start a download inside it for you.'],
+  ['Move without giving anyone my login?', 'Yes. Keep How set to Without signing in anywhere. You screenshot the list in the app you already use, this page reads the names on your device, and you add the songs in your new app yourself. For photos and videos, save them to your phone from inside the app, then add them here.'],
   ['Leave the app while it works?', 'Song by song keeps your place even if you close the page. Copying photos, videos and files needs this page open and on screen, because phones pause pages you leave.'],
   ['Have it type the songs for me?', 'Phones do not let a web page type or tap inside another app. Soundiiz is the hands-free way, because it connects to your music accounts directly.'],
   ['Copy a playlist with my own song files?', 'Add the playlist file and your song files. Open Check songs under the playlist and choose a file for any song marked Not sure. The copy also has a song list you can try importing into another music service.'],
