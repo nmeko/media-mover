@@ -492,17 +492,20 @@ async function run(sel, lists, target, earlier = []) {
   if (!earlier.length) for (const i of items) i.out = null;
   const bar = h('progress', { max: sel.length || 1, value: 0 }), line = h('p', { textContent: 'Starting…' });
   const pause = h('button', { textContent: 'Pause', onclick: () => { if (me.wait) { me.go(); me.wait = null; pause.textContent = 'Pause'; } else { me.wait = new Promise(r => me.go = r); pause.textContent = 'Resume'; } } });
-  $('moveBody').replaceChildren(h('h2', { textContent: 'Copying' }), bar, line, h('div', { className: 'row' }, pause, h('button', { textContent: 'Stop', onclick: () => { me.stop = true; me.go?.(); } })), h('p', { className: 'dim', textContent: 'Keep this page open. Stopping keeps what has already been copied.' }));
+  $('moveBody').replaceChildren(h('h2', { textContent: 'Copying' }), bar, line, h('div', { className: 'row' }, pause, h('button', { textContent: 'Stop', onclick: () => { me.stop = true; me.go?.(); } })), h('p', { className: 'dim', textContent: 'It runs until it is done, or you pause or stop it. On a computer you can use other tabs meanwhile. On a phone, stay on this page. Stopping keeps what has already been copied.' }));
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
-  let result = null, fatal = '';
+  let result = null, fatal = '', worked = 0, moved = 0;
+  const total = sel.reduce((a, i) => a + i.size, 0);
+  // Only time spent copying counts, so a pause does not stretch the estimate.
+  const timeLeft = () => { if (worked < 3000 || !moved) return ''; const sec = (total - moved) * worked / moved / 1000; return sec < 60 ? ', less than a minute left' : `, ${howLong(1, sec)} left`; };
   try {
     for (const [k, i] of sel.entries()) {
       if (me.wait) { line.textContent = `Paused at ${n(k)} of ${n(sel.length)}`; await me.wait; }
       if (me.stop) break;
-      line.textContent = `${n(k + 1)} of ${n(sel.length)}: ${i.name}`;
+      line.textContent = `${n(k + 1)} of ${n(sel.length)}${timeLeft()}: ${i.name}`; const began = performance.now();
       try { const r = await target.put(outPath(i), await i.get(), i.crc, i.date); i.out = r.path; done.push({ i, ...r }); }
       catch (e) { failed.push({ i, why: e?.message || 'Could not be read' }); }
-      bar.value = k + 1;
+      bar.value = k + 1; worked += performance.now() - began; moved += i.size;
     }
     const now = new Date(), text = (parts, s) => target.put(parts, new Blob([s]), undefined, now);
     for (const p of lists) {
@@ -568,9 +571,9 @@ const APPS = {
   Audiomack: { ...LIST_OUT('Audiomack'), outLink: ['Open Audiomack export', 'https://www.tunemymusic.com/transfer/audiomack-to-file'], ...LIST_IN('Audiomack'), find: 'https://audiomack.com/search?q=' },
   Musi: { out: ['In Musi, open More, then Backup, Recover & Transfer, then Save Musi To Backup Code. Copy the code and keep it private, because it opens your whole library.', 'Open Soundiiz, choose Musi and paste the code.', 'Soundiiz can send the playlists straight to many apps. To bring them here, export to a CSV file, which needs its paid plan, then add the file. Or paste the song names below for free.'], outLink: ['Read the Musi code steps', 'https://support.soundiiz.com/hc/en-us/articles/360020137860-Musi-Backup-Code-Transfer-Playlists-to-Spotify-or-Apple-Music'],
     in: ['Musi has no way we know of to load a song list, so each song is added by hand. This page makes that quicker.', 'Make an empty playlist in Musi with the same name.', 'Press Go song by song beside your playlist here. It copies each name for you to paste into Musi search, and remembers your place.', 'Apple removed Musi from the App Store in 2024. If it is not on your phone already, choose another app.'] },
-  Spotify: { out: ['Open your Spotify privacy page, find Download your data and request your account data.', 'When the zip arrives, add it here with the button at the top.'], outLink: ['Open Spotify privacy page', 'https://www.spotify.com/account/privacy/'], ...LIST_IN('Spotify'), find: 'https://open.spotify.com/search/' },
-  'Apple Music': { ...LIST_OUT('Apple Music'), ...LIST_IN('Apple Music'), find: 'https://music.apple.com/us/search?term=' },
-  'YouTube Music': { ...LIST_OUT('YouTube Music'), ...LIST_IN('YouTube Music'), find: 'https://music.youtube.com/search?q=' },
+  Spotify: { out: ['Open your Spotify privacy page, find Download your data and request your account data.', 'When the zip arrives, add it here with the button at the top.'], outLink: ['Open Spotify privacy page', 'https://www.spotify.com/account/privacy/'], ...LIST_IN('Spotify'), auto: ['Open the new playlist in Spotify and tap the download arrow. This needs Spotify Premium.', 'That is the only tap. Every song in it downloads by itself, and so do songs added later, whenever Spotify is online.'], find: 'https://open.spotify.com/search/' },
+  'Apple Music': { ...LIST_OUT('Apple Music'), ...LIST_IN('Apple Music'), auto: ['On iPhone, open Settings, then Music (inside Apps on newer iPhones), and turn on Automatic Downloads. Do this before you move the playlist.', 'Songs added to your library then download by themselves while you subscribe.'], find: 'https://music.apple.com/us/search?term=' },
+  'YouTube Music': { ...LIST_OUT('YouTube Music'), ...LIST_IN('YouTube Music'), auto: ['Open the new playlist in YouTube Music and tap the download arrow. This needs Premium.', 'That is the only tap. It downloads the songs and checks for new ones every day on Wi-Fi.'], find: 'https://music.youtube.com/search?q=' },
   'Another app': { out: ['Look for Export or Share playlist in the app, and save it as CSV, TXT or M3U. Add the file here.', 'If there is no export, use Paste or type a song list below.'], in: ['Look for Import playlist in the new app and give it the saved song list.', 'If it has none, use Go song by song.'] }
 };
 for (const [id, first] of [['mFrom', 'Audiomack'], ['mTo', 'Musi']]) { $(id).append(...Object.keys(APPS).map(a => new Option(a))); $(id).value = first; $(id).onchange = musicSteps; }
@@ -581,7 +584,7 @@ function musicSteps() {
   const part = (title, steps, link) => [h('h3', { textContent: title }), h('ol', {}, ...steps.map(t => h('li', { textContent: t }))), ...(link ? [h('a', { className: 'linkbtn', href: link[1], target: '_blank', rel: 'noopener noreferrer', textContent: link[0] })] : [])];
   const first = `Downloads only move if they are in a playlist. In ${from}, put them in one called Downloads first.`;
   const direct = ![from, to].includes('Another app') && to !== 'Musi';
-  const offline = k => part(`${k}. Make them play offline again`, [`Open each playlist in ${to} and turn on its download or offline option, if it has one.`, `Check the new playlist before you delete anything in ${from}.`]);
+  const offline = k => part(b.auto ? `${k}. Switch on downloads once` : `${k}. Make them play offline again`, [...(b.auto || [`Open each playlist in ${to} and turn on its download or offline option, if it has one.`]), `Check the new playlist before you delete anything in ${from}.`]);
   const byList = [...part(`1. Get your song list from ${from}`, [first, ...a.out], a.outLink), ...part(`2. Put the songs in ${to}`, b.in, b.inLink), ...offline(3)];
   const hand = h('p', { textContent: `Song by song is free, works for any app and has no song limit. Expect ${howLong(25)} for 25 songs or ${howLong(100)} for 100. You can leave and come back, and it keeps your place.` });
   if (from === to && from !== 'Another app') return $('mSteps').replaceChildren(h('p', { textContent: 'Choose two different apps.' }));
@@ -641,6 +644,7 @@ const STEPS = [
 const ASK = [
   ['Remove extra copies or screenshots?', 'Set Show only to Extra copies or Screenshots, then press Uncheck these. Set it back to All items to see the rest.'],
   ['Move my downloads and playlists to another music app?', 'Go to Move music between apps, choose the app you are leaving and the one you are moving to, and follow the steps. The song list moves, then you download the songs again in the new app.'],
+  ['Have the songs download by themselves?', 'Move to Spotify, Apple Music or YouTube Music and switch on downloads once, as the steps show. That app then does the downloading. No other app or website can start a download inside it for you.'],
   ['Leave the app while it works?', 'Song by song keeps your place even if you close the page. Copying photos, videos and files needs this page open and on screen, because phones pause pages you leave.'],
   ['Have it type the songs for me?', 'Phones do not let a web page type or tap inside another app. Soundiiz is the hands-free way, because it connects to your music accounts directly.'],
   ['Copy a playlist with my own song files?', 'Add the playlist file and your song files. Open Check songs under the playlist and choose a file for any song marked Not sure. The copy also has a song list you can try importing into another music service.'],
