@@ -26,6 +26,8 @@ header .go{background:#fff;color:#1240e0;border-color:#fff}header .alt{backgroun
 details{border-top:1px solid var(--line)}summary{cursor:pointer;padding:12px 0;font-weight:600;min-height:44px}
 details ol{margin:0 0 14px;padding-left:22px}
 #tools{background:var(--zone)}#tools label{display:grid;gap:4px;font-size:14px;color:var(--dim);flex:1 1 150px}
+#musicMove{background:var(--zone)}#musicMove .row label{display:grid;gap:4px;font-size:14px;color:var(--dim);flex:1 1 180px}
+textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;width:100%}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(30%,132px),1fr));gap:8px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .tile{position:relative}
 .pick{display:block;width:100%;aspect-ratio:1;padding:0;border:3px solid var(--blue);border-radius:6px;overflow:hidden;background:var(--zone);position:relative}

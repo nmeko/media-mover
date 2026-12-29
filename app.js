@@ -107,11 +107,11 @@ async function addNow(files) {
       const it = { id: nextId++, name, path: f.path, dir: f.path.split('/').slice(0, -1).pop() || '', size: f.size, stamp, crc: f.crc, kind: KIND[x], src: src || YOURS, fileDate: realDate(f.date) || new Date(), file: f.file, get: f.get, sel: true,
         chat: /messages\/|chat_media\/|WhatsApp/i.test(f.path) || src === 'WhatsApp', shot: /screen.?shot|screen.?rec|captura/i.test(f.path) };
       items.push(it); byId.set(it.id, it);
-    } else if (/^(m3u8?|csv)$/.test(x) || (x === 'json' && (src || /^(Playlist\d*|YourLibrary)\.json$/i.test(name)))) {
+    } else if (/^(m3u8?|csv)$/.test(x) || (x === 'txt' && !src && f.size < 2e6) || (x === 'json' && (src || /^(Playlist\d*|YourLibrary)\.json$/i.test(name)))) {
       if (f.size > 1e8) { problems.push(`${name} is too large to read`); continue; }
       try {
         const text = await (await f.get()).text();
-        if (x === 'json') readJson(f.path, JSON.parse(text)); else readList(name, text);
+        if (x === 'json') readJson(f.path, JSON.parse(text)); else if (x === 'txt') { if (!readText(name, text)) skipped++; } else readList(name, text);
       } catch (e) { problems.push(`${name} could not be read`); }
     } else if (/^(tgz|gz|rar|7z|tar)$/.test(x)) problems.push(`${name} is a type of archive this can't open. Ask for a zip, or unpack it and add the folder`);
     else { if (x === 'm4p') locked++; else skipped++; }
@@ -167,6 +167,16 @@ function parseCsv(text) {
   }
   rows.at(-1).push(cell);
   return rows.filter(r => r.some(c => c.trim()));
+}
+const songLines = (text, songFirst) => text.replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim().replace(/^\d+[.)]\s+/, '')).filter(Boolean).map(l => {
+  const [, a, b] = /^(.+?)\s+[-\u2013\u2014]\s+(.+)$/.exec(l) || [, '', l];
+  return { title: songFirst && a ? a : b, artist: songFirst && a ? b : a, album: '', isrc: '' };
+});
+// A folder can hold any .txt, so only take one that is nearly all "Artist - Song" lines.
+function readText(name, text) {
+  const tracks = songLines(text), ok = tracks.length && tracks.filter(t => t.artist).length >= tracks.length * .8;
+  if (ok) addPlaylist(name.replace(/\.[^.]+$/, ''), tracks);
+  return ok;
 }
 function readList(name, text) {
   text = text.replace(/^\uFEFF/, '');
@@ -242,7 +252,7 @@ function options() {
 }
 function refresh() {
   $('work').hidden = !items.length;
-  if (items.length || playlists.length) $('links').after($('guideBand')); // what was just added comes first
+  if (items.length || playlists.length) $('links').after($('guideBand'), $('musicMove')); // what was just added comes first
   options(); filter(); drawLists(); stage(items.length || playlists.length ? 1 : 0);
   $('links').hidden = !links.length;
   $('links').replaceChildren(h('h2', { textContent: `${plural(links.length, 'TikTok video')} to download first` }),
@@ -356,7 +366,9 @@ function drawLists() {
         pick.value = t.match?.id ?? ''; pick.setAttribute('aria-label', `File for ${t.title}`);
         return h('div', { className: 'track' }, h('span', { className: 'dim', textContent: j + 1 }), h('span', { textContent: t.artist ? `${t.title} by ${t.artist}` : t.title }), pick);
       })); };
-      return h('div', {}, h('div', { className: 'row' }, box, h('label', { htmlFor: 'pl' + k }, h('h3', { textContent: `${p.name} (${plural(p.tracks.length, 'song')})` }))), body);
+      return h('div', {}, h('div', { className: 'row' }, box, h('label', { htmlFor: 'pl' + k }, h('h3', { textContent: `${p.name} (${plural(p.tracks.length, 'song')})` })),
+        h('button', { textContent: 'Save song list', onclick: async e => { const b = e.target; b.textContent = 'Getting it ready…'; const said = await saveFile(clean(p.name) + '.csv', new Blob([csv([['title', 'artist', 'album', 'isrc'], ...p.tracks.map(t => [t.title, t.artist, t.album, t.isrc])], RISKY_TITLE)], { type: 'text/csv' })); b.textContent = 'Save song list'; say(said); } }),
+        h('button', { textContent: 'Go song by song', onclick: () => startWalk({ name: p.name, to: $('mTo').value, at: 0, missed: [], tracks: p.tracks.map(t => [t.title, t.artist]) }) })), body);
     }));
 }
 
@@ -543,9 +555,66 @@ const GUIDES = [
   ['Phone photos', ['Press Add photos, files or exports at the top of this page.', 'Select everything in the picker. On many phones you can drag across the photos instead of tapping each one.']],
   ['Google Photos', ['Press Deselect all, then tick only Google Photos.', 'Create the export, download every zip and add them all here.'], 'Open Google Takeout', 'https://takeout.google.com'],
   ['iCloud Photos', ['Sign in, then choose to get a copy of your data and tick iCloud Photos.', 'Download every zip when Apple says it is ready and add them all here.'], 'Open Apple privacy page', 'https://privacy.apple.com'],
-  ['Spotify and other music', ['Find Download your data and request your account data. Add the zip here to bring in playlists.', 'From other apps, add a playlist saved as CSV or M3U.', 'Add your own song files too. Songs downloaded inside a streaming app are locked to it and cannot be copied.'], 'Open Spotify privacy page', 'https://www.spotify.com/account/privacy/']
+  ['Music files and Spotify playlists', ['Find Download your data and request your account data. Add the zip here to bring in playlists.', 'From other apps, add a playlist saved as CSV or M3U.', 'Add your own song files too.', 'Songs downloaded inside Audiomack, Musi, Spotify or Apple Music are locked there. See Move music between apps on this page.'], 'Open Spotify privacy page', 'https://www.spotify.com/account/privacy/']
 ];
 $('guides').append(...GUIDES.map(([t, steps, label, url]) => h('details', {}, h('summary', { textContent: t }), ...(url ? [h('a', { className: 'linkbtn', href: url, target: '_blank', rel: 'noopener noreferrer', textContent: label })] : []), h('ol', {}, ...steps.map(s => h('li', { textContent: s }))))));
+
+/* ---------- Music apps ---------- */
+const SOUNDIIZ = ['Open Soundiiz', 'https://soundiiz.com'], TUNE = ['Open Tune My Music', 'https://www.tunemymusic.com'];
+const LIST_OUT = name => ({ out: [`Open Tune My Music, choose ${name} and sign in there.`, 'Choose your playlists and liked songs, and export them to a file.', 'Add that file here with the button at the top.'], outLink: TUNE });
+const LIST_IN = name => ({ in: ['Press Save song list beside your playlist on this page.', `Open Soundiiz, choose Import Playlist, then From File, and add the list. Choose ${name} as the place to put it.`, 'If it asks you to pay or misses a song, use Go song by song here instead.'], inLink: SOUNDIIZ });
+// "find" opens a search for one song. Musi has no web search, so there the name is copied to paste in the app.
+const APPS = {
+  Audiomack: { ...LIST_OUT('Audiomack'), outLink: ['Open Audiomack export', 'https://www.tunemymusic.com/transfer/audiomack-to-file'], ...LIST_IN('Audiomack'), find: 'https://audiomack.com/search?q=' },
+  Musi: { out: ['In Musi, open More, then Backup, Recover & Transfer, then Save Musi To Backup Code. Copy the code and keep it private, because it opens your whole library.', 'Open Soundiiz, choose Musi and paste the code.', 'Soundiiz can send the playlists straight to many apps. To bring them here, export to a CSV file, which may need its paid plan, then add the file.'], outLink: ['Read the Musi code steps', 'https://support.soundiiz.com/hc/en-us/articles/360020137860-Musi-Backup-Code-Transfer-Playlists-to-Spotify-or-Apple-Music'],
+    in: ['Musi has no way we know of to load a song list, so each song is added by hand. This page makes that quicker.', 'Make an empty playlist in Musi with the same name.', 'Press Go song by song beside your playlist here. It copies each name for you to paste into Musi search, and remembers your place.', 'Apple removed Musi from the App Store in 2024. If it is not on your phone already, choose another app.'] },
+  Spotify: { out: ['Open your Spotify privacy page, find Download your data and request your account data.', 'When the zip arrives, add it here with the button at the top.'], outLink: ['Open Spotify privacy page', 'https://www.spotify.com/account/privacy/'], ...LIST_IN('Spotify'), find: 'https://open.spotify.com/search/' },
+  'Apple Music': { ...LIST_OUT('Apple Music'), ...LIST_IN('Apple Music'), find: 'https://music.apple.com/us/search?term=' },
+  'YouTube Music': { ...LIST_OUT('YouTube Music'), ...LIST_IN('YouTube Music'), find: 'https://music.youtube.com/search?q=' },
+  'Another app': { out: ['Look for Export or Share playlist in the app, and save it as CSV, TXT or M3U. Add the file here.', 'If there is no export, use Paste or type a song list below.'], in: ['Look for Import playlist in the new app and give it the saved song list.', 'If it has none, use Go song by song.'] }
+};
+for (const [id, first] of [['mFrom', 'Audiomack'], ['mTo', 'Musi']]) { $(id).append(...Object.keys(APPS).map(a => new Option(a))); $(id).value = first; $(id).onchange = musicSteps; }
+function musicSteps() {
+  const [from, to] = [$('mFrom').value, $('mTo').value], a = APPS[from], b = APPS[to];
+  const part = (title, steps, link) => [h('h3', { textContent: title }), h('ol', {}, ...steps.map(t => h('li', { textContent: t }))), ...(link ? [h('a', { className: 'linkbtn', href: link[1], target: '_blank', rel: 'noopener noreferrer', textContent: link[0] })] : [])];
+  $('mSteps').replaceChildren(...(from === to && from !== 'Another app' ? [h('p', { textContent: 'Choose two different apps.' })] : [
+    ...part(`1. Get your song list from ${from}`, [`Downloads only show up in a list if they are in a playlist or liked. In ${from}, put them in one called Downloads first.`, ...a.out], a.outLink),
+    ...part(`2. Put the songs in ${to}`, b.in, b.inLink),
+    ...part('3. Make them play offline again', [`Open each playlist in ${to} and turn on its download or offline option, if it has one.`, `Check the new playlist before you delete anything in ${from}.`])]));
+}
+$('mPaste').onsubmit = e => {
+  e.preventDefault(); const tracks = songLines($('mText').value, !!$('mOrder').value), before = playlists.length;
+  if (tracks.length) addPlaylist($('mName').value.trim() || 'Downloads', tracks);
+  $('mSaid').textContent = !tracks.length ? 'Add at least one song.' : playlists.length === before ? 'That playlist is already here.' : `Added ${plural(tracks.length, 'song')}. Your playlist is higher up on this page.`;
+  if (playlists.length > before) { for (const t of playlists.at(-1).tracks) matchTrack(t); $('mText').value = ''; refresh(); $('lists').scrollIntoView({ block: 'start' }); }
+};
+// Phones often reload a page while you are in another app, so the list and your place are kept on this device.
+const WALK = 'mediaMoverSongs';
+const keepWalk = w => { try { w ? localStorage.setItem(WALK, JSON.stringify(w)) : localStorage.removeItem(WALK); } catch {} };
+function savedWalk() { try { const w = JSON.parse(localStorage.getItem(WALK)); return Array.isArray(w?.tracks) && Array.isArray(w.missed) && w.at < w.tracks.length ? w : null; } catch { return null; } }
+function offerWalk() {
+  const w = savedWalk(); $('keepGoing').hidden = !w;
+  if (w) $('keepGoing').replaceChildren(h('button', { className: 'go', textContent: `Continue ${w.name}, song ${n(w.at + 1)} of ${n(w.tracks.length)}`, onclick: () => startWalk(w) }));
+}
+function startWalk(w) { showSong(w); $('walk').showModal(); }
+function showSong(w) {
+  const total = w.tracks.length, close = h('button', { textContent: 'Close', onclick: () => $('walk').close() });
+  if (w.at >= total) {
+    keepWalk(null);
+    $('walkBody').replaceChildren(h('h2', { textContent: 'End of the list' }), h('p', { textContent: `${plural(total - w.missed.length, 'song')} added to ${w.to}. Now turn on downloads there.` }),
+      ...(w.missed.length ? [h('p', { textContent: 'Not found:' }), h('ul', { className: 'files' }, ...w.missed.map(k => h('li', { textContent: w.tracks[k].filter(Boolean).join(' by ') })))] : []), h('div', { className: 'row' }, close));
+    return;
+  }
+  keepWalk(w);
+  const [title, artist] = w.tracks[w.at], query = `${title} ${artist}`.trim(), find = APPS[w.to]?.find, said = h('p', { role: 'status' });
+  const move = by => { w.at += by; w.missed = w.missed.filter(k => k < w.at); showSong(w); $('walkBody').querySelector('button').focus(); };
+  $('walkBody').replaceChildren(h('p', { className: 'dim', textContent: `${w.name}, song ${n(w.at + 1)} of ${n(total)}` }), h('h2', { textContent: title }), h('p', { textContent: artist }),
+    h('div', { className: 'row' }, h('button', { className: 'go', textContent: 'Copy name', onclick: async () => { try { await navigator.clipboard.writeText(query); said.textContent = `Copied. Paste it into search in ${w.to}.`; } catch { said.textContent = `Copying is blocked here. Search for: ${query}`; } } }),
+      ...(find ? [h('a', { className: 'linkbtn', href: find + encodeURIComponent(query), target: '_blank', rel: 'noopener noreferrer', textContent: `Search in ${w.to}` })] : [])), said,
+    h('div', { className: 'row' }, h('button', { textContent: 'Added, next song', onclick: () => move(1) }), h('button', { textContent: 'Not found, skip', onclick: () => { w.missed.push(w.at); move(1); } }), h('button', { textContent: 'Back', disabled: !w.at, onclick: () => move(-1) }), close));
+}
+$('walk').onclose = offerWalk;
+musicSteps(); offerWalk();
 
 /* ---------- Help ---------- */
 const STEPS = [
@@ -557,7 +626,8 @@ const STEPS = [
 ];
 const ASK = [
   ['Remove extra copies or screenshots?', 'Set Show only to Extra copies or Screenshots, then press Uncheck these. Set it back to All items to see the rest.'],
-  ['Move a playlist?', 'Add the playlist file and your song files. Open Check songs under the playlist and choose a file for any song marked Not sure. The copy also has a song list you can try importing into another music service.'],
+  ['Move my downloads and playlists to another music app?', 'Go to Move music between apps, choose the app you are leaving and the one you are moving to, and follow the steps. The song list moves, then you download the songs again in the new app.'],
+  ['Copy a playlist with my own song files?', 'Add the playlist file and your song files. Open Check songs under the playlist and choose a file for any song marked Not sure. The copy also has a song list you can try importing into another music service.'],
   ['Put the copies on my phone or in the cloud?', 'On a phone, press Review and copy, then Send to another app if you see it, and pick the app or save to your photos. On a computer, copy into your Google Drive, iCloud Drive, OneDrive or Dropbox folder and it uploads by itself. With a zip, open it, then add the files to the app you want.'],
   ['Fix a copy that failed or stopped?', 'Press Try again or Continue on the last screen. If you closed the page, add the same files and choose the same folder. Files already there are not copied twice.'],
   ['Know what happens to my files?', 'Everything is read and copied on this device. Nothing is uploaded, unless you send files to an app yourself.'],

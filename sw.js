@@ -1,4 +1,4 @@
-const APP = 'app-c61e1e92a6', FILES = ["./", "app.css", "app.js", "fonts/inter-latin-400-normal.woff2", "fonts/inter-latin-500-normal.woff2", "fonts/inter-latin-600-normal.woff2", "fonts/space-grotesk-latin-600-normal.woff2", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "zip.min.js"];
+const APP = 'app-26da51de1a', FILES = ["./", "app.css", "app.js", "fonts/inter-latin-400-normal.woff2", "fonts/inter-latin-500-normal.woff2", "fonts/inter-latin-600-normal.woff2", "fonts/space-grotesk-latin-600-normal.woff2", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "zip.min.js"];
 addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('app-') && k !== APP).map(k => caches.delete(k)))).then(() => clients.claim())));
 // Another app's share menu posts files here. Keep them on this device until the page picks them up.

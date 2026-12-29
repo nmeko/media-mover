@@ -2,6 +2,8 @@
 
 Move photos, videos, songs and playlists between apps and devices. Everything you add starts selected, you uncheck what should stay behind, and nothing copies until you confirm. Files stay on your device.
 
+Moving between music apps such as Audiomack, Musi, Spotify and Apple Music? Your song list moves, and you download the songs again in the new app.
+
 **Open it:** https://nmeko.github.io/media-mover/
 
 ## Install it
@@ -17,7 +19,7 @@ Move photos, videos, songs and playlists between apps and devices. Everything yo
 3. Add a video and a song. Play each one before sending.
 4. Android only, after installing: in the gallery, select photos, press Share and pick Media mover.
 5. Add a real export zip from Facebook, Instagram or Snapchat. Check that the months look right.
-6. Add a playlist and check the matched songs.
+6. Under Move music between apps, move a short playlist from one music app to another.
 7. On a computer, copy to a folder. Do it again and check that nothing is copied twice.
 8. Open the copied photos and make sure they look right.
 

@@ -30,6 +30,21 @@
   <p class="dim">Each app gives you a copy of your own account. Request it, download it, then add the zip here without unpacking it.</p>
   <div id="guides"></div>
 </section>
+<section class="band" id="musicMove">
+  <h2>Move music between apps</h2>
+  <p class="dim">Songs saved inside a music app are locked to it, so the files stay behind. Your song list moves instead: the new app gets the same songs in the same order, and you download them again there.</p>
+  <p id="keepGoing" hidden></p>
+  <div class="row"><label>Moving from<select id="mFrom"></select></label><label>Moving to<select id="mTo"></select></label></div>
+  <div id="mSteps"></div>
+  <details><summary>Paste or type a song list</summary>
+    <form id="mPaste">
+      <p class="dim">Put one song on each line. This also works for downloads that are not in a playlist.</p>
+      <div class="row"><label>Playlist name<input type="text" id="mName" value="Downloads"></label><label>Each line is<select id="mOrder"><option value="">Artist - Song</option><option value="1">Song - Artist</option></select></label></div>
+      <label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
+      <div class="row"><button class="go">Make playlist</button><span id="mSaid" role="status"></span></div>
+    </form>
+  </details>
+</section>
 
 <div id="work" hidden>
   <section class="band" id="tools">
@@ -54,6 +69,7 @@
 <div id="bar" class="band" hidden><span id="count" role="status"></span><button id="helpBar">Help</button><button class="go" id="review">Review and copy</button></div>
 <dialog id="look" aria-label="Preview"><div id="stage"></div><p id="lookInfo"></p><button id="lookClose">Close</button></dialog>
 <dialog id="move" aria-label="Review and copy"><div id="moveBody"></div></dialog>
+<dialog id="walk" aria-label="Song by song"><div id="walkBody"></div></dialog>
 <dialog id="guide" aria-labelledby="helpTitle">
   <h2 id="helpTitle">How to use Media mover</h2>
   <div id="helpStep" aria-live="polite"></div>
