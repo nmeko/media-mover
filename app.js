@@ -608,34 +608,104 @@ function forReading(img, top, height) {
 function songsFrom(lines, H) {
   const rows = [];
   for (const l of lines) {
-    const text = l.text.trim().replace(/\s+\d{1,2}:\d\d$/, '').replace(/^(song|track|single|video)\s+\S{1,2}\s+/i, '').replace(/^E\s+(?=[A-Z])/, '').replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})!?.]+$/gu, '');
+    const text = l.text.trim().replace(/\s+\d{1,2}:\d\d$/, '').replace(/^E\s+(?=[A-Z])/, '').replace(/^[^\p{L}\p{N}(]+|[^\p{L}\p{N})!?.]+$/gu, '');
     if (l.confidence < 35 || !text || l.bbox.y0 < 4 || l.bbox.y1 > H - 4) continue;
     const last = rows.at(-1)?.at(-1);
-    if (last && l.bbox.y0 - last.y1 < (last.y1 - last.y0) * .75) rows.at(-1).push({ text, ...l.bbox }); else rows.push([{ text, ...l.bbox }]);
+    if (last && l.bbox.y0 - last.y1 < (last.y1 - last.y0) * .75) rows.at(-1).push({ text, sure: l.confidence, ...l.bbox }); else rows.push([{ text, sure: l.confidence, ...l.bbox }]);
   }
-  return rows.filter(r => r.length > 1 && !/^\d+ (songs?|tracks?)|^(by|playlist)\b/i.test(r[1].text)).map(r => `${r[0].text} - ${r[1].text}`);
+  // Some apps put "Song •" before every artist. If most rows have it, it is a label and not a name.
+  const pairs = rows.filter(r => r.length > 1), LABEL = /^(song|track|single|video)\s+([^\p{L}\p{N}\s]\S?\s+|[e¢]\s+)?/iu, label = pairs.filter(r => LABEL.test(r[1].text)).length > pairs.length / 2;
+  return pairs.map(r => ({ text: r[0].text, by: label ? r[1].text.replace(LABEL, '') : r[1].text, sure: Math.min(r[0].sure, r[1].sure) }))
+    .filter(r => r.by && !/^\d+ (songs?|tracks?)|^(by|playlist)\b/i.test(r.by)).map(r => ({ text: `${r.text} - ${r.by}`, sure: r.sure }));
 }
+// The same song is read many times, sometimes with a wrong letter. Digits must agree, so Part 1 and Part 2 stay apart.
+function alike(a, b) {
+  if (a === b) return true;
+  const max = Math.floor(Math.max(a.length, b.length) * .12);
+  if (Math.abs(a.length - b.length) > max || a.replace(/\D/g, '') !== b.replace(/\D/g, '')) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, k) => k);
+  for (let i = 1; i <= a.length; i++) { const next = [i]; for (let k = 1; k <= b.length; k++) next[k] = Math.min(next[k - 1] + 1, row[k] + 1, row[k - 1] + (a[i - 1] !== b[k - 1])); row = next; }
+  return row[b.length] <= max;
+}
+// Adds one screen's songs to the list, keeping order. Two rows on one screen are always two songs.
+function merge(list, rows) {
+  const used = new Set(), keys = rows.map(r => words(r.text).join(' '));
+  const known = keys.map(key => { const near = list.slice(-40), f = list.find(f => !used.has(f) && f.votes.has(key)) || near.find(f => !used.has(f) && [...f.votes.keys()].some(k => alike(k, key))); if (f) used.add(f); return f; });
+  rows.forEach((r, k) => {
+    let f = known[k];
+    if (!f) {
+      f = known[k] = { votes: new Map(), seen: 0, sure: 0 };
+      const after = k ? list.indexOf(known[k - 1]) + 1 : 0, before = known.slice(k + 1).find(Boolean);
+      list.splice(after || (before ? list.indexOf(before) : list.length), 0, f);
+    }
+    const v = f.votes.get(keys[k]) || { text: r.text, weight: 0 }; v.weight += r.sure; f.votes.set(keys[k], v); f.seen++; f.sure = Math.max(f.sure, r.sure);
+  });
+}
+const bestText = f => [...f.votes.values()].sort((a, b) => b.weight - a.weight)[0].text;
+// How far the list has scrolled between two small pictures of the screen, as a share of its height. 1 means it looks like a different screen.
+const SW = 48, SH = 120;
+function small(img) { const c = h('canvas', { width: SW, height: SH }), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, SW, SH); const d = x.getImageData(0, 0, SW, SH).data, g = new Uint8Array(SW * SH); for (let k = 0; k < g.length; k++) g[k] = d[k * 4 + 1]; return g; }
+function scrolled(a, b) {
+  let best = Infinity, at = 0;
+  for (let by = -60; by <= 60; by++) { let sum = 0, c = 0; for (let y = 24; y < 96; y++) { const o = y + by; if (o < 24 || o >= 96) continue; for (let x = 0; x < SW; x += 2) { sum += Math.abs(a[o * SW + x] - b[y * SW + x]); c++; } } if (c > 400 && sum / c < best) { best = sum / c; at = by; } }
+  return best > 14 ? 1 : Math.abs(at) / SH;
+}
+async function readVideo(file, read, tell, stopped) {
+  const url = URL.createObjectURL(file), v = h('video', { muted: true, playsInline: true, preload: 'auto' });
+  const until = name => new Promise((ok, no) => { const t = setTimeout(no, 15000, new Error('slow')); v.addEventListener(name, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); no(new Error('format')); }, { once: true }); });
+  try {
+    const ready = until('loadeddata'); v.src = url; v.load(); await ready;
+    if (!isFinite(v.duration)) throw new Error('length');
+    await v.play().then(() => v.pause()).catch(() => {}); // some phones show no picture until a video has played
+    const c = h('canvas', { width: v.videoWidth, height: v.videoHeight }), x = c.getContext('2d'), end = Math.max(0, v.duration - .05), began = Date.now();
+    let last = null;
+    for (let t = 0; ; t = Math.min(end, t + .2)) {
+      if (stopped()) return;
+      if (Math.abs(v.currentTime - t) > .001) { const moved = until('seeked'); v.currentTime = t; await moved; }
+      x.drawImage(v, 0, 0); const now = small(c);
+      if (!last || t >= end || scrolled(last, now) >= .15) { last = now; await read(c); }
+      const part = end ? t / end : 1, sec = (Date.now() - began) / 1000 * (1 - part) / (part || 1);
+      tell(`${Math.round(part * 100)}% done${part > .08 ? `, ${sec < 60 ? 'less than a minute' : howLong(1, sec)} left` : ''}`);
+      if (t >= end) return;
+    }
+  } finally { v.removeAttribute('src'); URL.revokeObjectURL(url); }
+}
+let readStop = false;
+$('mStop').onclick = () => { readStop = true; };
 $('mShots').onchange = async e => {
   const files = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, undefined, { numeric: true })); e.target.value = '';
-  if (!files.length) return;
-  const songs = new Map(), bad = []; $('mListBox').open = true; $('mListBox').scrollIntoView({ block: 'start' });
+  if (!files.length || !$('mStop').hidden) return;
+  const songs = [], bad = [], isVideo = f => f.type.startsWith('video/') || KIND[ext(f.name)] === 'video';
+  readStop = false; $('mStop').hidden = false; $('mListBox').open = true; $('mListBox').scrollIntoView({ block: 'start' });
   $('mRead').textContent = 'Getting the text reader ready. The first time takes longer.';
+  const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
     reader ||= await getReader();
     for (const [k, f] of files.entries()) {
-      $('mRead').textContent = `Reading screenshot ${n(k + 1)} of ${n(files.length)}…`;
-      let img; try { img = await createImageBitmap(f); } catch { bad.push(f.name); continue; }
-      const tall = Math.round(img.width * 2.4), before = songs.size;
-      for (let top = 0; top < img.height; top += tall - Math.round(img.width * .25)) { // long scrolling screenshots go in overlapping pieces
-        const c = forReading(img, top, Math.min(tall, img.height - top)), { data } = await reader.recognize(c);
-        for (const t of songsFrom(data.lines, c.height)) { const key = words(t).join(' '); if (!songs.has(key)) songs.set(key, t); }
-        if (top + tall >= img.height) break;
+      if (readStop) break;
+      const before = songs.length, mine = [], which = files.length > 1 ? ` ${n(k + 1)} of ${n(files.length)}` : '';
+      const readPart = async (img, top, height, list) => { const c = forReading(img, top, height), { data } = await reader.recognize(c); merge(list, songsFrom(data.lines, c.height)); };
+      if (isVideo(f)) {
+        const said = t => { $('mRead').textContent = `Reading recording${which}, ${t}. ${plural(mine.length, 'song')} so far. Keep this page open.`; };
+        try { await readVideo(f, c => readPart(c, 0, c.height, mine), said, () => readStop); } catch { if (!mine.length) { bad.push(f.name); continue; } }
+        // Something seen once and unclearly was a blur, not a song.
+        merge(songs, mine.filter(m => m.seen > 1 || m.sure >= 75).map(m => ({ text: bestText(m), sure: m.sure })));
+      } else {
+        $('mRead').textContent = `Reading screenshot${which}…`;
+        let img; try { img = await createImageBitmap(f); } catch { bad.push(f.name); continue; }
+        const tall = Math.round(img.width * 2.4);
+        for (let top = 0; ; top += tall - Math.round(img.width * .25)) { // long scrolling screenshots go in overlapping pieces
+          await readPart(img, top, Math.min(tall, img.height - top), songs);
+          if (top + tall >= img.height || readStop) break;
+        }
+        img.close();
       }
-      img.close(); if (songs.size === before) bad.push(f.name);
+      if (songs.length === before) bad.push(f.name);
     }
-  } catch { reader = null; $('mRead').textContent = 'The text reader could not start. Check your connection and try again, or type the songs below.'; return; }
-  if (songs.size) { $('mText').value = [$('mText').value.trim(), ...songs.values()].filter(Boolean).join('\n'); $('mOrder').value = '1'; }
-  $('mRead').textContent = `${songs.size ? `Found ${plural(songs.size, 'song')}. Check the names and fix any mistakes. If your app shows the artist above the song, change Each line is to Artist - Song.` : 'No songs found. Screenshot the list itself, with song and artist names showing.'}${bad.length && songs.size ? ` ${plural(bad.length, 'screenshot')} added nothing new.` : ''}`;
+  } catch { reader = null; $('mRead').textContent = 'The text reader could not start. Check your connection and try again, or type the songs below.'; $('mStop').hidden = true; awake?.release(); return; }
+  $('mStop').hidden = true; awake?.release();
+  if (songs.length) { $('mText').value = [$('mText').value.trim(), ...songs.map(bestText)].filter(Boolean).join('\n'); $('mOrder').value = '1'; }
+  $('mRead').textContent = `${songs.length ? `${readStop ? 'Stopped. ' : ''}Found ${plural(songs.length, 'song')}. Check the names, and compare the number with your app. If your app shows the artist above the song, change Each line is to Artist - Song.` : 'No songs found. Show the list itself, with song and artist names, and scroll slowly.'}${bad.length && songs.length ? ` ${plural(bad.length, 'file')} added nothing new or could not be read.` : ''}`;
 };
 function musicSteps() {
   const [from, to] = [$('mFrom').value, $('mTo').value], a = APPS[from], b = APPS[to];
@@ -647,8 +717,8 @@ function musicSteps() {
   const hand = h('p', { textContent: `Song by song is free, works for any app and has no song limit. Expect ${howLong(25)} for 25 songs or ${howLong(100)} for 100. You can leave and come back, and it keeps your place.` });
   if (from === to && from !== 'Another app') return $('mSteps').replaceChildren(h('p', { textContent: 'Choose two different apps.' }));
   if (!$('mHow').value) return $('mSteps').replaceChildren(
-    ...part(`1. Get your song list from ${from}`, [`Open ${from} on your phone as you always do, and go to your downloads or playlist.`, ...(canRead ? ['Take a screenshot. Scroll until the last song is near the top, take another, and repeat to the end.', 'Press Read my screenshots and choose them all. They are read on this device and not uploaded. It works best with English letters.', 'Check the names, then press Make playlist.'] : ['Paste or type the songs in the box below, then press Make playlist.'])]),
-    ...(canRead ? [h('p', {}, h('button', { className: 'go', textContent: 'Read my screenshots', onclick: () => $('mShots').click() }))] : []),
+    ...part(`1. Get your song list from ${from}`, [`Open ${from} on your phone as you always do, and go to your downloads or playlist.`, ...(canRead ? ['Long list: start your phone\'s screen recording, scroll slowly from top to bottom, about one screen every 3 seconds, then stop recording.', 'Short list: take screenshots instead, scrolling until the last song is near the top each time.', 'Press Read my recording or screenshots and choose them. They are read on this device and not uploaded. It works best with English letters.', 'Check the names, then press Make playlist.'] : ['Paste or type the songs in the box below, then press Make playlist.'])]),
+    ...(canRead ? [h('p', {}, h('button', { className: 'go', textContent: 'Read my recording or screenshots', onclick: () => $('mShots').click() }))] : []),
     ...part(`2. Put the songs in ${to}`, [`Open ${to} on your phone and make an empty playlist with the same name.`, 'Press Go song by song beside your playlist on this page. It copies each name for you to paste into search, and remembers your place.', ...(to === 'Musi' ? [b.in.at(-1)] : [])]), ...offline(3), hand);
   if (!direct) return $('mSteps').replaceChildren(...byList, hand);
   $('mSteps').replaceChildren(h('p', {}, h('strong', { textContent: 'Fastest way: Soundiiz moves the whole playlist for you.' })),
@@ -707,7 +777,8 @@ const ASK = [
   ['Remove extra copies or screenshots?', 'Set Show only to Extra copies or Screenshots, then press Uncheck these. Set it back to All items to see the rest.'],
   ['Move my downloads and playlists to another music app?', 'Go to Move music between apps, choose the app you are leaving and the one you are moving to, and follow the steps. The song list moves, then you download the songs again in the new app.'],
   ['Have the songs download by themselves?', 'Move to Spotify, Apple Music or YouTube Music and switch on downloads once, as the steps show. That app then does the downloading. No other app or website can start a download inside it for you.'],
-  ['Move without giving anyone my login?', 'Yes. Keep How set to Without signing in anywhere. You screenshot the list in the app you already use, this page reads the names on your device, and you add the songs in your new app yourself. For photos and videos, save them to your phone from inside the app, then add them here.'],
+  ['Copy a long list quickly?', 'Record your phone screen while you scroll the list slowly, then press Read my recording or screenshots. Turn on Do Not Disturb first so messages do not cover the songs.'],
+  ['Move without giving anyone my login?', 'Yes. Keep How set to Without signing in anywhere. You record or screenshot the list in the app you already use, this page reads the names on your device, and you add the songs in your new app yourself. For photos and videos, save them to your phone from inside the app, then add them here.'],
   ['Leave the app while it works?', 'Song by song keeps your place even if you close the page. Copying photos, videos and files needs this page open and on screen, because phones pause pages you leave.'],
   ['Have it type the songs for me?', 'Phones do not let a web page type or tap inside another app. Soundiiz is the hands-free way, because it connects to your music accounts directly.'],
   ['Copy a playlist with my own song files?', 'Add the playlist file and your song files. Open Check songs under the playlist and choose a file for any song marked Not sure. The copy also has a song list you can try importing into another music service.'],

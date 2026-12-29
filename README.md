@@ -4,7 +4,7 @@ Move photos, videos, songs and playlists between apps and devices. Everything yo
 
 Moving between music apps such as Audiomack, Musi, Spotify and Apple Music? Your song list moves, and you download the songs again in the new app.
 
-No sign-in needed: screenshot your playlist or downloads, and the song names are read on your device.
+No sign-in needed: record your screen while you scroll through your playlist or downloads, or take screenshots, and the song names are read on your device.
 
 **Open it:** https://nmeko.github.io/media-mover/
 

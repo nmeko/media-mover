@@ -37,12 +37,12 @@
   <div class="row"><label>Moving from<select id="mFrom"></select></label><label>Moving to<select id="mTo"></select></label><label>How<select id="mHow"><option value="">Without signing in anywhere</option><option value="1">Connect my accounts, faster for long playlists</option></select></label></div>
   <p class="dim">Media mover has no accounts and never asks for a password. Connecting accounts happens on another company's site, and only if you choose it.</p>
   <div id="mSteps"></div>
-  <input type="file" id="mShots" accept="image/*" multiple hidden>
+  <input type="file" id="mShots" accept="image/*,video/*" multiple hidden>
   <details id="mListBox"><summary>Check, paste or type a song list</summary>
     <form id="mPaste">
       <p class="dim">Put one song on each line. This also works for downloads that are not in a playlist.</p>
       <div class="row"><label>Playlist name<input type="text" id="mName" value="Downloads"></label><label>Each line is<select id="mOrder"><option value="">Artist - Song</option><option value="1">Song - Artist</option></select></label></div>
-      <p id="mRead" role="status"></p><label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
+      <p id="mRead" role="status"></p><button type="button" id="mStop" hidden>Stop reading</button><label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
       <div class="row"><button class="go">Make playlist</button><span id="mSaid" role="status"></span></div>
     </form>
   </details>
