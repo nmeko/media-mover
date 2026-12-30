@@ -16,12 +16,13 @@
   <p>Add photos, videos, songs or a social app's export. Everything starts selected. Uncheck what should stay behind, check the list, then copy. Your originals are never changed or deleted.</p>
   <div class="row" role="group" aria-label="What are you moving?" id="jobs"><button id="jobMedia" aria-pressed="true">Photos and videos</button><button id="jobMusic" aria-pressed="false">Music and playlists</button></div>
   <div class="row">
-    <button class="go" id="addFiles">Add photos, files or exports</button>
+    <button class="go" id="addPhotos">Choose photos and videos</button>
+    <button class="alt" id="addFiles">Add files or exports</button>
     <button class="alt" id="addFolder">Add a whole folder</button>
     <button class="alt" id="help">Help</button>
   </div>
-  <input type="file" id="inFiles" multiple hidden><input type="file" id="inFolder" webkitdirectory multiple hidden>
-  <p id="status" role="status">Add as many as you like, even thousands. You can also drop files, folders or zips anywhere on this page.</p>
+  <input type="file" id="inPhotos" accept="image/*,video/*" multiple hidden><input type="file" id="inFiles" multiple hidden><input type="file" id="inFolder" webkitdirectory multiple hidden>
+  <p id="status" role="status">Your phone opens its own photo picker. Media mover sees only the ones you choose. Add as many as you like, or drop files, folders and zips on this page.</p>
   <ol id="steps" aria-label="Your progress"><li>1. Add</li><li>2. Choose</li><li>3. Review</li><li>4. Copy</li></ol>
 </header>
 

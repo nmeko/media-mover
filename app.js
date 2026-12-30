@@ -239,7 +239,7 @@ function matchTrack(t) {
 /* ---------- Choosing ---------- */
 const QUICK = {
   dup: ['Extra copies', i => i.dup], shot: ['Screenshots', i => i.shot], chat: ['From chats and messages', i => i.chat],
-  big: ['Over 100 MB', i => i.size > 1e8], off: ['Unchecked', i => !i.sel]
+  big: ['Over 100 MB', i => i.size > 1e8], on: ['Checked', i => i.sel], off: ['Unchecked', i => !i.sel]
 };
 const month = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const monthName = m => new Date(+m.slice(0, 4), m.slice(5) - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -258,7 +258,7 @@ function options() {
 }
 function setJob(music) {
   $('musicMove').hidden = !music; $('guideBand').hidden = music;
-  $('jobMusic').setAttribute('aria-pressed', music); $('jobMedia').setAttribute('aria-pressed', !music);
+  $('jobMusic').setAttribute('aria-pressed', music); $('jobMedia').setAttribute('aria-pressed', !music); $('addPhotos').hidden = music;
 }
 $('jobMedia').onclick = () => setJob(false); $('jobMusic').onclick = () => setJob(true);
 function refresh() {
@@ -568,8 +568,8 @@ async function run(sel, lists, target, earlier = [], zips = null, again = false)
 
 /* ---------- Adding: buttons and drop ---------- */
 const take = fs => add([...fs].map(file => ({ file, path: file.webkitRelativePath || file.name })));
-$('addFiles').onclick = () => $('inFiles').click(); $('addFolder').onclick = () => $('inFolder').click();
-for (const id of ['inFiles', 'inFolder']) $(id).onchange = e => { take(e.target.files); e.target.value = ''; };
+$('addPhotos').onclick = () => $('inPhotos').click(); $('addFiles').onclick = () => $('inFiles').click(); $('addFolder').onclick = () => $('inFolder').click();
+for (const id of ['inPhotos', 'inFiles', 'inFolder']) $(id).onchange = e => { take(e.target.files); e.target.value = ''; };
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => {
   e.preventDefault(); const out = [], roots = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
@@ -587,13 +587,13 @@ const GUIDES = [
   ['Instagram', ['Stories: open your Archive, open a story, tap the three dots, then Save.', 'Reels: open one, tap Share, then Download.', 'Instagram has no way to save old posts together in the app. For those, use the full export below.', 'To keep new ones from now on, open Archiving and downloading in settings and turn on saving to your phone.'], 'Open Instagram export', 'https://accountscenter.instagram.com/info_and_permissions/dyi', ['Choose Create export and export to your device.', 'Pick JSON, high media quality and all dates.', 'Meta tells you when it is ready. Download the zip within a few days and add it here.']],
   ['Facebook', ['Open a photo or video, tap the three dots, then Save to phone. This is one at a time.', 'For a lot of photos, use the full export below.'], 'Open Facebook export', 'https://accountscenter.facebook.com/info_and_permissions/dyi', ['Choose Create export and export to your device.', 'Pick JSON, high media quality and all dates.', 'Meta tells you when it is ready. Download the zip within a few days and add it here.', 'Want everything in Google Photos? In Accounts Center, choose Transfer a copy of your information and skip the download.']],
   ['TikTok', ['Open one of your videos, tap Share or the three dots, then Save video. This is one at a time.'], 'Open TikTok instructions', 'https://support.tiktok.com/en/account-and-privacy/personalized-ads-and-data/requesting-your-data', ['In the TikTok app, open Settings, then Account, then Download your data.', 'Choose JSON, request it, and download it within four days.', 'It holds links to your videos. Add it here to see them as a list.']],
-  ['Phone photos', ['Press Add photos, files or exports at the top of this page.', 'Select everything in the picker. On many phones you can drag across the photos instead of tapping each one.', 'There is no limit here. With thousands, an iPhone needs time and free space to hand them over, so adding 500 to 1,000 at a time is safer. Each lot joins the ones already here.', 'The quickest way for a very big library is a computer: copy the phone to a folder there, then press Add a whole folder.']],
+  ['Phone photos', ['Press Choose photos and videos at the top. Your phone shows its own picker, and this page sees only what you select there.', 'Look for albums in the picker. Many apps, such as Snapchat and WhatsApp, keep what you saved from them in an album of their own.', 'On many phones you can drag across the photos instead of tapping each one. If the picker stops you at a number, such as 100, add those and open it again.', 'On Android, Add a whole folder takes every photo in a folder, such as DCIM, in one go.', 'There is no limit here. With thousands, an iPhone needs time and free space to hand them over, so adding 500 to 1,000 at a time is safer. Each lot joins the ones already here.', 'The quickest way for a very big library is a computer: copy the phone to a folder there, then press Add a whole folder.']],
   ['Copy to a USB stick', ['Use a stick with more free space than your photos and videos take up. exFAT format works on phones, Windows and Mac, and holds very large videos.', 'Computer: plug it in and open this page in Chrome or Edge. If the plug does not fit, use a USB-A to USB-C adapter.', 'Android phone: connect it with a USB-C (OTG) adapter, unless the stick has a USB-C plug. Some phones have an OTG switch in Settings.', 'iPhone 15 or newer: use a USB-C stick or a USB-C adapter. Older iPhones need a Lightning to USB adapter, and many sticks also need the adapter plugged into power.', 'Check that the stick shows up in your Files app before you start.', 'Add your photos and videos here, then press Review and copy. The steps for your device are shown there.', 'If it stops part way, add the same files and pick the same stick again. Files already on it are skipped.']],
   ['Google Photos', ['Press Deselect all, then tick only Google Photos.', 'Create the export, download every zip and add them all here.'], 'Open Google Takeout', 'https://takeout.google.com'],
   ['iCloud Photos', ['Sign in, then choose to get a copy of your data and tick iCloud Photos.', 'Download every zip when Apple says it is ready and add them all here.'], 'Open Apple privacy page', 'https://privacy.apple.com'],
   ['Music files and Spotify playlists', ['Find Download your data and request your account data. Add the zip here to bring in playlists.', 'From other apps, add a playlist saved as CSV or M3U.', 'Add your own song files too.', 'Songs downloaded inside Audiomack, Musi, Spotify or Apple Music are locked there. Press Music and playlists at the top for those.'], 'Open Spotify privacy page', 'https://www.spotify.com/account/privacy/']
 ];
-$('guides').append(...GUIDES.map(([t, steps, label, url, full]) => h('details', {}, h('summary', { textContent: t }), ...(full ? [h('h3', { textContent: 'Fast way, no waiting' }), h('ol', {}, ...steps.map(s => h('li', { textContent: s }))), h('p', {}, h('button', { className: 'go', textContent: 'I saved them, add them now', onclick: () => $('inFiles').click() })), h('h3', { textContent: 'Everything at once, may take hours or days' })] : []), ...(url ? [h('a', { className: 'linkbtn', href: url, target: '_blank', rel: 'noopener noreferrer', textContent: label })] : []), h('ol', {}, ...(full || steps).map(s => h('li', { textContent: s }))))));
+$('guides').append(...GUIDES.map(([t, steps, label, url, full]) => h('details', {}, h('summary', { textContent: t }), ...(full ? [h('h3', { textContent: 'Fast way, no waiting' }), h('ol', {}, ...steps.map(s => h('li', { textContent: s }))), h('p', {}, h('button', { className: 'go', textContent: 'I saved them, choose them now', onclick: () => $('inPhotos').click() })), h('h3', { textContent: 'Everything at once, may take hours or days' })] : []), ...(url ? [h('a', { className: 'linkbtn', href: url, target: '_blank', rel: 'noopener noreferrer', textContent: label })] : []), h('ol', {}, ...(full || steps).map(s => h('li', { textContent: s }))))));
 
 /* ---------- Music apps ---------- */
 const SOUNDIIZ = ['Open Soundiiz', 'https://soundiiz.com'], TUNE = ['Open Tune My Music', 'https://www.tunemymusic.com'];
@@ -814,7 +814,7 @@ musicSteps(); offerWalk();
 
 /* ---------- Help ---------- */
 const STEPS = [
-  ['Add your media', 'Press Add photos, files or exports to pick from this device, or Add a whole folder to take everything in it.', 'addFiles'],
+  ['Add your media', 'Press Choose photos and videos to open your phone photo picker, or Add a whole folder to take everything in it. Use Add files or exports for songs and zips. Media mover sees only what you choose.', 'addPhotos'],
   ['Get media out of a social app', 'Open the app on your phone, save what you want, then add it here. Pick the app in the list for the steps. It also shows how to ask for everything at once, which takes longer.', 'guideBand'],
   ['Uncheck what should stay behind', 'Everything starts selected. Tap an item to uncheck it, or drag across several. To clear a whole group, pick a month, album or app, then press Uncheck these. Undo takes back a mistake.', 'tools'],
   ['Review the list', 'Press Review and copy. You see how many items, how big they are and anything worth a second look. Nothing has moved yet.', 'review'],
