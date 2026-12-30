@@ -14,13 +14,14 @@
 <header class="band">
   <h1>Media mover</h1>
   <p>Add photos, videos, songs or a social app's export. Everything starts selected. Uncheck what should stay behind, check the list, then copy. Your originals are never changed or deleted.</p>
+  <div class="row" role="group" aria-label="What are you moving?" id="jobs"><button id="jobMedia" aria-pressed="true">Photos and videos</button><button id="jobMusic" aria-pressed="false">Music and playlists</button></div>
   <div class="row">
     <button class="go" id="addFiles">Add photos, files or exports</button>
     <button class="alt" id="addFolder">Add a whole folder</button>
     <button class="alt" id="help">Help</button>
   </div>
   <input type="file" id="inFiles" multiple hidden><input type="file" id="inFolder" webkitdirectory multiple hidden>
-  <p id="status" role="status">You can also drop files, folders or zips anywhere on this page.</p>
+  <p id="status" role="status">Add as many as you like, even thousands. You can also drop files, folders or zips anywhere on this page.</p>
   <ol id="steps" aria-label="Your progress"><li>1. Add</li><li>2. Choose</li><li>3. Review</li><li>4. Copy</li></ol>
 </header>
 
@@ -30,7 +31,7 @@
   <p class="dim">Each app gives you a copy of your own account. Request it, download it, then add the zip here without unpacking it. Rather not sign in? Save the photos and videos to your phone from inside the app, then add them here.</p>
   <div id="guides"></div>
 </section>
-<section class="band" id="musicMove">
+<section class="band" id="musicMove" hidden>
   <h2>Move music between apps</h2>
   <p class="dim">Songs saved inside a music app are locked to it, so the files stay behind. Your song list moves instead: the new app gets the same songs in the same order, and you download them again there.</p>
   <p id="keepGoing" hidden></p>
@@ -42,7 +43,7 @@
     <form id="mPaste">
       <p class="dim">Put one song on each line. This also works for downloads that are not in a playlist.</p>
       <div class="row"><label>Playlist name<input type="text" id="mName" value="Downloads"></label><label>Each line is<select id="mOrder"><option value="">Artist - Song</option><option value="1">Song - Artist</option></select></label></div>
-      <p id="mRead" role="status"></p><button type="button" id="mStop" hidden>Stop reading</button><label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
+      <p id="mRead" role="status"></p><div class="row"><button type="button" id="mStop" hidden>Stop reading</button><button type="button" id="mOops" hidden>These are my own photos or videos, move the files</button><button type="button" id="mGo" hidden>They show a song list, read them</button></div><label for="mText">Songs</label><textarea id="mText" rows="6"></textarea>
       <div class="row"><button class="go">Make playlist</button><span id="mSaid" role="status"></span></div>
     </form>
   </details>

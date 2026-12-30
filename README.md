@@ -8,6 +8,8 @@ No sign-in needed: record your screen while you scroll through your playlist or 
 
 **Open it:** https://nmeko.github.io/media-mover/
 
+**Copy to a USB stick:** works from Chrome or Edge on a computer and Chrome on Android. On iPhone, save to the stick through the Files app. Add as many photos and videos as you like.
+
 ## Install it
 
 - **Android (Chrome):** browser menu, then Install app or Add to Home screen
@@ -22,7 +24,7 @@ No sign-in needed: record your screen while you scroll through your playlist or 
 4. Android only, after installing: in the gallery, select photos, press Share and pick Media mover.
 5. Add a real export zip from Facebook, Instagram or Snapchat. Check that the months look right.
 6. Under Move music between apps, move a short playlist from one music app to another.
-7. On a computer, copy to a folder. Do it again and check that nothing is copied twice.
+7. Copy to a USB stick (with an adapter if you need one). Do it again and check that nothing is copied twice.
 8. Open the copied photos and make sure they look right.
 
 Found a problem? [Report it here](https://github.com/nmeko/media-mover/issues/new) with your device, your browser and what the last screen said. Reports are public, so please don't attach private photos or exports.

@@ -141,6 +141,12 @@ async function crcOf(blob) {
   for (let at = 0; at < blob.size; at += 4194304) for (const b of new Uint8Array(await blob.slice(at, at + 4194304).arrayBuffer())) c = TABLE[(c ^ b) & 255] ^ (c >>> 8);
   return (c ^ -1) >>> 0;
 }
+// A copy is written whole or not at all, so size and both ends settle it without reading gigabytes back from a slow stick.
+async function sameFile(a, b) {
+  if (a.size !== b.size) return false;
+  for (const at of [0, Math.max(0, a.size - 65536)]) { const [x, y] = await Promise.all([a, b].map(async f => new Uint8Array(await f.slice(at, at + 65536).arrayBuffer()))); if (x.some((v, k) => v !== y[k])) return false; }
+  return true;
+}
 async function markDuplicates() {
   const sizes = new Map(), seen = new Set();
   for (const i of items) sizes.set(i.size, (sizes.get(i.size) || 0) + 1);
@@ -250,6 +256,11 @@ function options() {
   fill('fDir', 'Any', counts(i => i.dir).filter(([k]) => k).sort((a, b) => a[0].localeCompare(b[0])).map(([k, c]) => [k, `${k} (${n(c)})`]));
   fill('fQuick', 'All items', Object.entries(QUICK).map(([k, [t, f]]) => [k, t, items.filter(f).length]).filter(x => x[2]).map(([k, t, c]) => [k, `${t} (${n(c)})`]));
 }
+function setJob(music) {
+  $('musicMove').hidden = !music; $('guideBand').hidden = music;
+  $('jobMusic').setAttribute('aria-pressed', music); $('jobMedia').setAttribute('aria-pressed', !music);
+}
+$('jobMedia').onclick = () => setJob(false); $('jobMusic').onclick = () => setJob(true);
 function refresh() {
   $('work').hidden = !items.length;
   if (items.length || playlists.length) $('links').after($('guideBand'), $('musicMove')); // what was just added comes first
@@ -388,7 +399,7 @@ function folderTarget(root) {
       if (used.has(key)) continue;
       let there = null;
       try { there = await (await dir.getFileHandle(name)).getFile(); } catch (e) { if (e.name !== 'NotFoundError') { if (e.name === 'TypeMismatchError') continue; throw e; } }
-      if (there?.size && there.size === blob.size && await crcOf(there) === (crc ?? await crcOf(blob))) { used.add(key); return { path: p.join('/'), state: 'Already there' }; }
+      if (there?.size && await sameFile(there, blob)) { used.add(key); return { path: p.join('/'), state: 'Already there' }; }
       if (there?.size || (there && !blob.size)) continue;
       const fh = await dir.getFileHandle(name, { create: true });
       let w;
@@ -428,21 +439,26 @@ $('review').onclick = () => {
   const chats = sel.filter(i => i.chat).length; if (chats) warn.push(`${plural(chats, 'item')} came from chats and may have been sent by other people.`);
   const open = lists.flatMap(p => p.tracks).filter(t => !t.match).length; if (open) warn.push(`${plural(open, 'playlist song')} with no file chosen. They will be on the list, without audio.`);
   const left = lists.flatMap(p => p.tracks).filter(t => t.match && !t.match.sel).length; if (left) warn.push(`${plural(left, 'playlist song')} matched to a file you unchecked.`);
-  if (!canFolder && bytes > 2e9) warn.push('This is a lot for one zip, and a phone may run out of memory. Copy a month or an album at a time, or use a computer.');
+  const huge = sel.filter(i => i.size > 4.29e9).length; if (huge) warn.push(`${plural(huge, 'file')} over 4 GB. A USB stick in the older FAT32 format cannot hold a file that big. One in exFAT format can.`);
+  const parts = zipParts(sel), groups = Math.ceil(Math.max(sel.length / BATCH.count, bytes / BATCH.bytes)), many = groups > 5;
   $('moveBody').replaceChildren(h('h2', { textContent: 'Is this everything you want to copy?' }),
     h('div', { className: 'scroll' }, h('table', {}, h('tr', {}, ...['From', 'Type', 'Items', 'Size'].map(t => h('th', { textContent: t }))), ...[...rows.values()].map(r => h('tr', {}, ...[r[0], r[1], n(r[2]), size(r[3])].map(t => h('td', { textContent: t })))))),
     h('p', {}, h('strong', { textContent: `${plural(sel.length, 'item')}, ${size(bytes)}${lists.length ? `, ${plural(lists.length, 'playlist')}` : ''}` })),
     ...warn.map(t => h('p', { className: 'warn', textContent: t })),
-    h('p', { className: 'dim', textContent: canShare && !canFolder ? 'Send to another app opens your share menu, where you pick the app or save to your photos. A zip keeps everything in one file.' : canFolder ? 'Pick any folder or drive. A Google Drive, iCloud Drive, OneDrive or Dropbox folder on this computer will upload the copies for you.' : one ? 'This saves the file by itself, exactly as it is.' : 'You will get one zip to save, then open or upload where you want it.' }), note,
+    h('p', { textContent: canFolder ? `For a USB stick, plug it in first, with an adapter if your device needs one. It needs at least ${size(bytes * 1.05)} free. Then press Copy and pick the stick. You can also pick any folder, or a Google Drive, iCloud Drive, OneDrive or Dropbox folder on a computer.`
+      : APPLE_PHONE ? `For a USB stick, plug it in with your adapter first. It needs at least ${size(bytes * 1.05)} free. ${many ? 'Make the zips, and when you save each one choose Save to Files, then the stick.' : 'Press Send to another app, choose Save to Files, then the stick.'}`
+      : 'To copy straight to a USB stick, open this page in Chrome or Edge. This browser can only save zips, which you can then move to the stick.' }),
+    ...(canShare && many ? [h('p', { className: 'dim', textContent: `Send to another app would take about ${n(groups)} groups, one tap each.` })] : []),
+    ...(parts.length > 1 ? [h('p', { className: 'dim', textContent: `Zips are kept to a size your device can handle, so this makes ${n(parts.length)} of them, one after another.` })] : []), note,
     h('div', { className: 'row' },
-      ...(canFolder ? [h('button', { className: 'go', textContent: 'Choose where to copy', onclick: async () => { let d; try { d = await showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { return; } run(sel, lists, folderTarget(d)); } })] : []),
-      ...(canShare && sel.length ? [h('button', { className: canFolder ? '' : 'go', textContent: 'Send to another app', onclick: () => send(sel) })] : []),
+      ...(canFolder ? [h('button', { className: 'go', textContent: 'Copy to a USB stick or folder', onclick: async () => { let d; try { d = await showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { return; } run(sel, lists, folderTarget(d)); } })] : []),
+      ...(canShare && sel.length ? [h('button', { className: canFolder || many ? '' : 'go', textContent: 'Send to another app', onclick: () => send(sel) })] : []),
       ...(one ? [h('button', { className: canFolder || canShare ? '' : 'go', textContent: `Save this ${one.kind}`, onclick: async e => {
         const b = e.target; b.disabled = true; note.textContent = 'Getting it ready…';
         try { note.textContent = await saveFile(clean(one.name), await one.get()); } catch { note.textContent = 'This file could not be read.'; }
         b.disabled = false;
       } })] : []),
-      h('button', { className: canFolder || canShare || one ? '' : 'go', textContent: 'Make a zip', onclick: () => run(sel, lists, zipTarget()) }),
+      h('button', { className: canFolder || (canShare && !many) || one ? '' : 'go', textContent: parts.length > 1 ? `Make ${n(parts.length)} zips` : 'Make a zip', onclick: () => run(parts[0] || [], parts.length > 1 ? [] : lists, zipTarget(), [], { parts, lists, at: 0 }) }),
       h('button', { textContent: 'Go back', onclick: () => $('move').close() })));
   $('move').showModal(); stage(2);
 };
@@ -486,15 +502,23 @@ async function send(sel) {
   await next();
 }
 
-async function run(sel, lists, target, earlier = []) {
+const APPLE_PHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// A phone builds each zip in memory, and an older USB stick refuses files over 4 GB.
+const ZIP_MAX = matchMedia('(pointer: coarse)').matches ? 1e9 : 3.9e9;
+function zipParts(sel) {
+  const parts = []; let room = 0;
+  for (const i of sel) { if (!parts.length || i.size > room) { parts.push([]); room = ZIP_MAX; } parts.at(-1).push(i); room -= i.size; }
+  return parts;
+}
+async function run(sel, lists, target, earlier = [], zips = null, again = false) {
   stage(3);
   const me = ctl = { stop: false, wait: null, go: null }, done = [...earlier], failed = [];
-  if (!earlier.length) for (const i of items) i.out = null;
+  if (!earlier.length && !zips?.at && !again) for (const i of items) i.out = null;
   const bar = h('progress', { max: sel.length || 1, value: 0 }), line = h('p', { textContent: 'Starting…' });
   const pause = h('button', { textContent: 'Pause', onclick: () => { if (me.wait) { me.go(); me.wait = null; pause.textContent = 'Pause'; } else { me.wait = new Promise(r => me.go = r); pause.textContent = 'Resume'; } } });
-  $('moveBody').replaceChildren(h('h2', { textContent: 'Copying' }), bar, line, h('div', { className: 'row' }, pause, h('button', { textContent: 'Stop', onclick: () => { me.stop = true; me.go?.(); } })), h('p', { className: 'dim', textContent: 'It runs until it is done, or you pause or stop it. On a computer you can use other tabs meanwhile. On a phone, stay on this page. Stopping keeps what has already been copied.' }));
+  $('moveBody').replaceChildren(h('h2', { textContent: zips?.parts.length > 1 ? `Making zip ${n(zips.at + 1)} of ${n(zips.parts.length)}` : 'Copying' }), bar, line, h('div', { className: 'row' }, pause, h('button', { textContent: 'Stop', onclick: () => { me.stop = true; me.go?.(); } })), h('p', { className: 'dim', textContent: 'It runs until it is done, or you pause or stop it. On a computer you can use other tabs meanwhile. On a phone, stay on this page. Stopping keeps what has already been copied.' }));
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
-  let result = null, fatal = '', worked = 0, moved = 0;
+  let result = null, fatal = '', halt = '', inRow = 0, worked = 0, moved = 0;
   const total = sel.reduce((a, i) => a + i.size, 0);
   // Only time spent copying counts, so a pause does not stretch the estimate.
   const timeLeft = () => { if (worked < 3000 || !moved) return ''; const sec = (total - moved) * worked / moved / 1000; return sec < 60 ? ', less than a minute left' : `, ${howLong(1, sec)} left`; };
@@ -503,12 +527,18 @@ async function run(sel, lists, target, earlier = []) {
       if (me.wait) { line.textContent = `Paused at ${n(k)} of ${n(sel.length)}`; await me.wait; }
       if (me.stop) break;
       line.textContent = `${n(k + 1)} of ${n(sel.length)}${timeLeft()}: ${i.name}`; const began = performance.now();
-      try { const r = await target.put(outPath(i), await i.get(), i.crc, i.date); i.out = r.path; done.push({ i, ...r }); }
-      catch (e) { failed.push({ i, why: e?.message || 'Could not be read' }); }
+      let blob = null;
+      try { blob = await i.get(); const r = await target.put(outPath(i), blob, i.crc, i.date); i.out = r.path; done.push({ i, ...r }); inRow = 0; }
+      catch (e) {
+        // Going on with a full or unplugged drive would only fail thousands more times.
+        if (blob && e?.name === 'QuotaExceededError') { halt = 'There is no room left. Free up space and continue, or carry on with another drive.'; break; }
+        failed.push({ i, why: e?.message || 'Could not be read' });
+        if (blob && ++inRow >= 10) { halt = 'The last 10 files could not be saved. Check that the drive and adapter are still plugged in, then continue.'; break; }
+      }
       bar.value = k + 1; worked += performance.now() - began; moved += i.size;
     }
     const now = new Date(), text = (parts, s) => target.put(parts, new Blob([s]), undefined, now);
-    for (const p of lists) {
+    if (!halt) for (const p of lists) {
       const m3u = ['#EXTM3U'], rows = [['Track name', 'Artist name', 'Album', 'Playlist name', 'ISRC']];
       const flat = s => s.replace(/[\r\n]+/g, ' ');
       for (const t of p.tracks) { rows.push([t.title, t.artist, t.album, p.name, t.isrc]); if (t.match?.out) m3u.push(`#EXTINF:-1,${flat(t.artist ? `${t.artist} - ${t.title}` : t.title)}`, '../' + t.match.out); }
@@ -516,21 +546,23 @@ async function run(sel, lists, target, earlier = []) {
       if (m3u.length > 1) await text(['Playlists', clean(p.name) + '.m3u8'], m3u.join('\n'));
     }
     const kept = new Set([...done, ...failed].map(d => d.i));
-    await text(['Copy report.csv'], csv([['File', 'From', 'Original date', 'Result', 'Copied to or reason'], ...done.map(d => [d.i.path, d.i.src, d.i.date.toISOString(), d.state, d.path]), ...failed.map(d => [d.i.path, d.i.src, d.i.date.toISOString(), 'Failed', d.why]), ...sel.filter(i => !kept.has(i)).map(i => [i.path, i.src, i.date.toISOString(), 'Not copied, stopped', ''])]));
+    if (!halt) await text(['Copy report.csv'], csv([['File', 'From', 'Original date', 'Result', 'Copied to or reason'], ...done.map(d => [d.i.path, d.i.src, d.i.date.toISOString(), d.state, d.path]), ...failed.map(d => [d.i.path, d.i.src, d.i.date.toISOString(), 'Failed', d.why]), ...sel.filter(i => !kept.has(i)).map(i => [i.path, i.src, i.date.toISOString(), 'Not copied, stopped', ''])]));
     result = await target.finish?.();
   } catch (e) { fatal = e?.message || String(e); }
   ctl = null; awake?.release();
   const already = done.filter(d => d.state === 'Already there').length, rest = sel.filter(i => !i.out);
   const note = h('p', { role: 'status' });
-  const file = `Media mover ${new Date().toLocaleDateString('sv')}.zip`;
+  const file = `Media mover ${new Date().toLocaleDateString('sv')}${zips?.parts.length > 1 ? ` ${zips.at + 1} of ${zips.parts.length}` : ''}.zip`;
   const save = async () => { note.textContent = 'Getting it ready…'; note.textContent = await saveFile(file, result); };
-  $('moveBody').replaceChildren(h('h2', { textContent: fatal ? 'The copy did not finish' : me.stop ? 'Stopped' : failed.length ? 'Copied, with some problems' : result ? 'Your zip is ready' : 'All copied' }),
-    ...(fatal ? [h('p', { className: 'warn', textContent: fatal })] : []),
-    h('p', { textContent: `${plural(done.length - already, 'item')} copied${already ? `, ${n(already)} already there` : ''}${failed.length ? `, ${n(failed.length)} failed` : ''}. Your originals are untouched. Copy report.csv lists every file.` }),
+  $('moveBody').replaceChildren(h('h2', { textContent: fatal || halt ? 'The copy did not finish' : me.stop ? 'Stopped' : failed.length ? 'Copied, with some problems' : result ? 'Your zip is ready' : 'All copied' }),
+    ...(fatal || halt ? [h('p', { className: 'warn', textContent: halt || fatal })] : []),
+    h('p', { textContent: `${plural(done.length - already, 'item')} copied${already ? `, ${n(already)} already there` : ''}${failed.length ? `, ${n(failed.length)} failed` : ''}. Your originals are untouched.${halt ? '' : ' Copy report.csv lists every file.'}${target.finish || fatal || halt || me.stop ? '' : ' If you used a USB stick, eject it before you unplug it.'}` }),
     ...(failed.length ? [h('ul', { className: 'files' }, ...failed.slice(0, 200).map(f => h('li', { textContent: `${f.i.path}: ${f.why}` })))] : []),
     note, h('div', { className: 'row' },
       ...(result ? [h('button', { className: 'go', textContent: `Save the zip (${size(result.size)})`, onclick: save })] : []),
-      ...(rest.length ? [h('button', { textContent: `${me.stop ? 'Continue with' : 'Try again:'} ${plural(rest.length, 'item')}`, onclick: () => target.finish ? run(rest, lists, zipTarget()) : run(rest, lists, target, done) })] : []),
+      ...(rest.length ? [h('button', { textContent: `${me.stop || halt ? 'Continue with' : 'Try again:'} ${plural(rest.length, 'item')}`, onclick: () => target.finish ? run(rest, lists, zipTarget(), [], zips, true) : run(rest, lists, target, done) })] : []),
+      ...(halt && !target.finish ? [h('button', { textContent: 'Use another drive', onclick: async () => { let d; try { d = await showDirectoryPicker({ mode: 'readwrite' }); } catch { return; } run(rest, lists, folderTarget(d), done); } })] : []),
+      ...(zips && zips.at + 1 < zips.parts.length ? [h('button', { textContent: `Saved it, make zip ${n(zips.at + 2)} of ${n(zips.parts.length)}`, onclick: () => { result = null; const at = zips.at + 1; run(zips.parts[at], at + 1 === zips.parts.length ? zips.lists : [], zipTarget(), [], { ...zips, at }); } })] : []),
       h('button', { textContent: 'Close', onclick: () => $('move').close() })));
 }
 
@@ -555,10 +587,11 @@ const GUIDES = [
   ['Snapchat', ['Sign in, then turn on Export your Memories, Export Chat Media and Export JSON Files.', 'Submit, wait for the email, then download every zip and add them all here.', 'My Eyes Only is not included. Move those snaps to Memories first.'], 'Open Snapchat My Data', 'https://accounts.snapchat.com/accounts/downloadmydata'],
   ['WhatsApp', ['WhatsApp has no web page for this. Photos people send you are often in your phone gallery already, so look there first.', 'Otherwise open a chat, choose Export chat, then include media. Add the zip here.', 'On Android an export has only recent media. For everything, copy the folder Android/media/com.whatsapp/WhatsApp/Media to a computer and add it.']],
   ['TikTok', ['In the TikTok app, open Settings, then Account, then Download your data.', 'Choose JSON, request it, and download it within four days.', 'It holds links to your videos. Add it here to see them as a list.'], 'Open TikTok instructions', 'https://support.tiktok.com/en/account-and-privacy/personalized-ads-and-data/requesting-your-data'],
-  ['Phone photos', ['Press Add photos, files or exports at the top of this page.', 'Select everything in the picker. On many phones you can drag across the photos instead of tapping each one.']],
+  ['Phone photos', ['Press Add photos, files or exports at the top of this page.', 'Select everything in the picker. On many phones you can drag across the photos instead of tapping each one.', 'There is no limit here. With thousands, an iPhone needs time and free space to hand them over, so adding 500 to 1,000 at a time is safer. Each lot joins the ones already here.', 'The quickest way for a very big library is a computer: copy the phone to a folder there, then press Add a whole folder.']],
+  ['Copy to a USB stick', ['Use a stick with more free space than your photos and videos take up. exFAT format works on phones, Windows and Mac, and holds very large videos.', 'Computer: plug it in and open this page in Chrome or Edge. If the plug does not fit, use a USB-A to USB-C adapter.', 'Android phone: connect it with a USB-C (OTG) adapter, unless the stick has a USB-C plug. Some phones have an OTG switch in Settings.', 'iPhone 15 or newer: use a USB-C stick or a USB-C adapter. Older iPhones need a Lightning to USB adapter, and many sticks also need the adapter plugged into power.', 'Check that the stick shows up in your Files app before you start.', 'Add your photos and videos here, then press Review and copy. The steps for your device are shown there.', 'If it stops part way, add the same files and pick the same stick again. Files already on it are skipped.']],
   ['Google Photos', ['Press Deselect all, then tick only Google Photos.', 'Create the export, download every zip and add them all here.'], 'Open Google Takeout', 'https://takeout.google.com'],
   ['iCloud Photos', ['Sign in, then choose to get a copy of your data and tick iCloud Photos.', 'Download every zip when Apple says it is ready and add them all here.'], 'Open Apple privacy page', 'https://privacy.apple.com'],
-  ['Music files and Spotify playlists', ['Find Download your data and request your account data. Add the zip here to bring in playlists.', 'From other apps, add a playlist saved as CSV or M3U.', 'Add your own song files too.', 'Songs downloaded inside Audiomack, Musi, Spotify or Apple Music are locked there. See Move music between apps on this page.'], 'Open Spotify privacy page', 'https://www.spotify.com/account/privacy/']
+  ['Music files and Spotify playlists', ['Find Download your data and request your account data. Add the zip here to bring in playlists.', 'From other apps, add a playlist saved as CSV or M3U.', 'Add your own song files too.', 'Songs downloaded inside Audiomack, Musi, Spotify or Apple Music are locked there. Press Music and playlists at the top for those.'], 'Open Spotify privacy page', 'https://www.spotify.com/account/privacy/']
 ];
 $('guides').append(...GUIDES.map(([t, steps, label, url]) => h('details', {}, h('summary', { textContent: t }), ...(url ? [h('a', { className: 'linkbtn', href: url, target: '_blank', rel: 'noopener noreferrer', textContent: label })] : []), h('ol', {}, ...steps.map(s => h('li', { textContent: s }))))));
 
@@ -672,9 +705,21 @@ async function readVideo(file, read, tell, stopped) {
 }
 let readStop = false;
 $('mStop').onclick = () => { readStop = true; };
-$('mShots').onchange = async e => {
-  const files = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, undefined, { numeric: true })); e.target.value = '';
-  if (!files.length || !$('mStop').hidden) return;
+let shots = [];
+$('mShots').onchange = e => { shots = [...e.target.files]; e.target.value = ''; if (!shots.length || !$('mStop').hidden) return; $('mGo').hidden = true; $('mOops').hidden = false;
+  if (shots.length <= 40) return readShots();
+  $('mListBox').open = true; $('mListBox').scrollIntoView({ block: 'start' }); $('mGo').hidden = false;
+  $('mRead').textContent = `You chose ${n(shots.length)} files. That looks like your own library and not pictures of a song list. Which is it?`;
+};
+$('mGo').onclick = () => { $('mGo').hidden = true; readShots(); };
+let readOut = '';
+$('mOops').onclick = () => {
+  readStop = true; $('mOops').hidden = $('mGo').hidden = true; $('mRead').textContent = '';
+  if (readOut) $('mText').value = $('mText').value.replace(readOut, '').trim(); readOut = '';
+  setJob(false); take(shots); scrollTo(0, 0);
+};
+async function readShots() {
+  const mineNow = shots, files = [...shots].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, undefined, { numeric: true })); readOut = '';
   const songs = [], bad = [], isVideo = f => f.type.startsWith('video/') || KIND[ext(f.name)] === 'video';
   readStop = false; $('mStop').hidden = false; $('mListBox').open = true; $('mListBox').scrollIntoView({ block: 'start' });
   $('mRead').textContent = 'Getting the text reader ready. The first time takes longer.';
@@ -704,9 +749,10 @@ $('mShots').onchange = async e => {
     }
   } catch { reader = null; $('mRead').textContent = 'The text reader could not start. Check your connection and try again, or type the songs below.'; $('mStop').hidden = true; awake?.release(); return; }
   $('mStop').hidden = true; awake?.release();
-  if (songs.length) { $('mText').value = [$('mText').value.trim(), ...songs.map(bestText)].filter(Boolean).join('\n'); $('mOrder').value = '1'; }
+  if ($('mOops').hidden || shots !== mineNow) return; // handed over as files instead
+  if (songs.length) { readOut = songs.map(bestText).join('\n'); $('mText').value = [$('mText').value.trim(), readOut].filter(Boolean).join('\n'); $('mOrder').value = '1'; }
   $('mRead').textContent = `${songs.length ? `${readStop ? 'Stopped. ' : ''}Found ${plural(songs.length, 'song')}. Check the names, and compare the number with your app. If your app shows the artist above the song, change Each line is to Artist - Song.` : 'No songs found. Show the list itself, with song and artist names, and scroll slowly.'}${bad.length && songs.length ? ` ${plural(bad.length, 'file')} added nothing new or could not be read.` : ''}`;
-};
+}
 function musicSteps() {
   const [from, to] = [$('mFrom').value, $('mTo').value], a = APPS[from], b = APPS[to];
   const part = (title, steps, link) => [h('h3', { textContent: title }), h('ol', {}, ...steps.map(t => h('li', { textContent: t }))), ...(link ? [h('a', { className: 'linkbtn', href: link[1], target: '_blank', rel: 'noopener noreferrer', textContent: link[0] })] : [])];
@@ -717,8 +763,8 @@ function musicSteps() {
   const hand = h('p', { textContent: `Song by song is free, works for any app and has no song limit. Expect ${howLong(25)} for 25 songs or ${howLong(100)} for 100. You can leave and come back, and it keeps your place.` });
   if (from === to && from !== 'Another app') return $('mSteps').replaceChildren(h('p', { textContent: 'Choose two different apps.' }));
   if (!$('mHow').value) return $('mSteps').replaceChildren(
-    ...part(`1. Get your song list from ${from}`, [`Open ${from} on your phone as you always do, and go to your downloads or playlist.`, ...(canRead ? ['Long list: start your phone\'s screen recording, scroll slowly from top to bottom, about one screen every 3 seconds, then stop recording.', 'Short list: take screenshots instead, scrolling until the last song is near the top each time.', 'Press Read my recording or screenshots and choose them. They are read on this device and not uploaded. It works best with English letters.', 'Check the names, then press Make playlist.'] : ['Paste or type the songs in the box below, then press Make playlist.'])]),
-    ...(canRead ? [h('p', {}, h('button', { className: 'go', textContent: 'Read my recording or screenshots', onclick: () => $('mShots').click() }))] : []),
+    ...part(`1. Get your song list from ${from}`, [`Open ${from} on your phone as you always do, and go to your downloads or playlist.`, ...(canRead ? ['Long list: start your phone\'s screen recording, scroll slowly from top to bottom, about one screen every 3 seconds, then stop recording.', 'Short list: take screenshots instead, scrolling until the last song is near the top each time.', 'Press Read a song list and choose them. They are read on this device and not uploaded. It works best with English letters.', 'Check the names, then press Make playlist.'] : ['Paste or type the songs in the box below, then press Make playlist.'])]),
+    ...(canRead ? [h('p', {}, h('button', { className: 'go', textContent: 'Read a song list from a recording or screenshots', onclick: () => $('mShots').click() })), h('p', { className: 'dim', textContent: 'This only turns a picture of a song list into song names. To move your own photos and videos as files, press Photos and videos at the top.' })] : []),
     ...part(`2. Put the songs in ${to}`, [`Open ${to} on your phone and make an empty playlist with the same name.`, 'Press Go song by song beside your playlist on this page. It copies each name for you to paste into search, and remembers your place.', ...(to === 'Musi' ? [b.in.at(-1)] : [])]), ...offline(3), hand);
   if (!direct) return $('mSteps').replaceChildren(...byList, hand);
   $('mSteps').replaceChildren(h('p', {}, h('strong', { textContent: 'Fastest way: Soundiiz moves the whole playlist for you.' })),
@@ -728,7 +774,7 @@ function musicSteps() {
 $('mPaste').onsubmit = e => {
   e.preventDefault(); const tracks = songLines($('mText').value, !!$('mOrder').value), before = playlists.length;
   if (tracks.length) addPlaylist($('mName').value.trim() || 'Downloads', tracks);
-  $('mSaid').textContent = !tracks.length ? 'Add at least one song.' : playlists.length === before ? 'That playlist is already here.' : `Added ${plural(tracks.length, 'song')}. Your playlist is higher up on this page.`;
+  $('mOops').hidden = true; $('mSaid').textContent = !tracks.length ? 'Add at least one song.' : playlists.length === before ? 'That playlist is already here.' : `Added ${plural(tracks.length, 'song')}. Your playlist is higher up on this page.`;
   if (playlists.length > before) { for (const t of playlists.at(-1).tracks) matchTrack(t); $('mText').value = ''; refresh(); $('lists').scrollIntoView({ block: 'start' }); }
 };
 // Phones often reload a page while you are in another app, so the list and your place are kept on this device.
@@ -737,6 +783,7 @@ const keepWalk = w => { try { w ? localStorage.setItem(WALK, JSON.stringify(w)) 
 function savedWalk() { try { const w = JSON.parse(localStorage.getItem(WALK)); return Array.isArray(w?.tracks) && Array.isArray(w.missed) && w.at < w.tracks.length ? w : null; } catch { return null; } }
 function offerWalk() {
   const w = savedWalk(); $('keepGoing').hidden = !w;
+  if (w) setJob(true);
   if (w) $('keepGoing').replaceChildren(h('button', { className: 'go', textContent: `Continue ${w.name}, song ${n(w.at + 1)} of ${n(w.tracks.length)}`, onclick: () => startWalk(w) }));
 }
 let songAt = 0;
@@ -775,14 +822,15 @@ const STEPS = [
 ];
 const ASK = [
   ['Remove extra copies or screenshots?', 'Set Show only to Extra copies or Screenshots, then press Uncheck these. Set it back to All items to see the rest.'],
-  ['Move my downloads and playlists to another music app?', 'Go to Move music between apps, choose the app you are leaving and the one you are moving to, and follow the steps. The song list moves, then you download the songs again in the new app.'],
+  ['Move my downloads and playlists to another music app?', 'Press Music and playlists at the top, choose the app you are leaving and the one you are moving to, and follow the steps. The song list moves, then you download the songs again in the new app.'],
   ['Have the songs download by themselves?', 'Move to Spotify, Apple Music or YouTube Music and switch on downloads once, as the steps show. That app then does the downloading. No other app or website can start a download inside it for you.'],
-  ['Copy a long list quickly?', 'Record your phone screen while you scroll the list slowly, then press Read my recording or screenshots. Turn on Do Not Disturb first so messages do not cover the songs.'],
-  ['Move without giving anyone my login?', 'Yes. Keep How set to Without signing in anywhere. You record or screenshot the list in the app you already use, this page reads the names on your device, and you add the songs in your new app yourself. For photos and videos, save them to your phone from inside the app, then add them here.'],
+  ['Copy a long list quickly?', 'Record your phone screen while you scroll the list slowly, then press Music and playlists at the top and Read a song list. Turn on Do Not Disturb first so messages do not cover the songs.'],
+  ['Move without giving anyone my login?', 'Yes. Press Music and playlists at the top and keep How set to Without signing in anywhere. You record or screenshot the list in the app you already use, this page reads the names on your device, and you add the songs in your new app yourself. For photos and videos, save them to your phone from inside the app, then add them here.'],
   ['Leave the app while it works?', 'Song by song keeps your place even if you close the page. Copying photos, videos and files needs this page open and on screen, because phones pause pages you leave.'],
   ['Have it type the songs for me?', 'Phones do not let a web page type or tap inside another app. Soundiiz is the hands-free way, because it connects to your music accounts directly.'],
   ['Copy a playlist with my own song files?', 'Add the playlist file and your song files. Open Check songs under the playlist and choose a file for any song marked Not sure. The copy also has a song list you can try importing into another music service.'],
   ['Put the copies on my phone or in the cloud?', 'On a phone, press Review and copy, then Send to another app if you see it, and pick the app or save to your photos. On a computer, copy into your Google Drive, iCloud Drive, OneDrive or Dropbox folder and it uploads by itself. With a zip, open it, then add the files to the app you want.'],
+  ['Put everything on a USB stick?', 'Press Photos and videos at the top and open Copy to a USB stick. It covers computers, Android and iPhone, and which adapter you need.'],
   ['Fix a copy that failed or stopped?', 'Press Try again or Continue on the last screen. If you closed the page, add the same files and choose the same folder. Files already there are not copied twice.'],
   ['Know what happens to my files?', 'Everything is read and copied on this device. Nothing is uploaded, unless you send files to an app yourself.'],
   ['Know my originals are safe?', 'Media mover only makes copies. It never changes or deletes what you added.']
